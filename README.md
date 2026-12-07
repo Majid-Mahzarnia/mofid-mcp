@@ -139,6 +139,6 @@ https://github.com/Majid-Mahzarnia/mofid-mcp
 
 ## مجوز
 
-[مجوز MIT](LICENSE) — حق نشر ۲۰۲۶، مجید مظهرنیا.
+[مجوز MIT](LICENSE) — حق نشر ۲۰۲۶، مجید محضرنیا.
 
 </div>
