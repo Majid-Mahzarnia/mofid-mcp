@@ -18,7 +18,9 @@ These diagrams describe the alpha source and recommended private deployment, not
 
 ## Documentation
 
-- [Installation](docs/INSTALL.en.md)
+- [Step-by-step installation](docs/INSTALL.en.md)
+- [Illustrated ChatGPT setup](docs/CHATGPT.en.md)
+- [Server logs and troubleshooting](docs/LOGS.en.md)
 - [Example prompts and responses](docs/EXAMPLES.en.md)
 - [Security](SECURITY.en.md)
 - [Roadmap](ROADMAP.en.md)
