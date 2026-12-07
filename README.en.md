@@ -6,6 +6,56 @@
 
 An independent integration for AI-assisted Mofid brokerage portfolio monitoring and Iranian stock-market research. Current capabilities include cached portfolio reporting, transaction-history collection, refresh requests and status checks. Standalone market scanning is experimental and has no historical backtest. AI-assisted asset management and order execution are roadmap goals, not current trading features. Not an official Mofid product.
 
+
+## Hardware, software and subscription requirements
+
+Hardware figures are suggested starting estimates for a single user, not validated minimums or benchmark results. Recorded software versions do not guarantee compatibility.
+
+| Requirement | Specification | Status |
+|---|---|---|
+| CPU | 2 vCPU starting estimate; 4 recommended | Suggested; not benchmarked |
+| RAM | 4 GB starting estimate; 8 GB recommended | Suggested; Chromium workload dependent |
+| Storage | 20 GB free SSD starting estimate; 40 GB recommended | Suggested; depends on report and log growth |
+| Host | Dedicated physical host, VM or VPS with sudo | For documented deployment |
+| Operating system | Ubuntu Server AMD64 with systemd; recorded environment 26.04.1 | Other versions not validated |
+| Python environment | Recorded Python 3.14.4, pip and separate venvs | Minimum version unknown |
+| Dependencies | MCP 1.30.0, Playwright 1.65.3, OpenPyXL 3.1.5; two requirements.txt files | Source-pinned; verify installability |
+| Browser | Chromium Snap and suitable interactive authentication environment | Required for current approach |
+| System utilities | Git, snapd, logrotate, systemd, loginctl | Required for documented deployment |
+| Network | DNS and HTTPS to Mofid, market sources, package repositories and api.openai.com:443 for tunnel | Required by enabled feature |
+| Mofid account | Active account with report access; personal authentication and OTP when required | Required for real reports |
+| ChatGPT subscription | Business or Enterprise/Edu for full MCP; Pro for supported read/fetch connections | Official availability; workspace permission required |
+| Workspace permission | Business admin/owner; Enterprise/Edu role-dependent RBAC | Required to create or publish connection |
+| OpenAI Platform account | Organization with Secure MCP Tunnel access, tunnel ID and runtime API key | For private tunnel method |
+| Tunnel permissions | Tunnels Read + Manage to create; Tunnels Read + Use to run/select; target workspace association | For private tunnel method |
+| Costs | MIT source has no license fee; hosting, network, subscriptions and Platform services depend on account terms | No fixed price or free tunnel guarantee |
+| AI-assisted installation | Authorized terminal or SSH tool; otherwise user executes commands | Optional for assisted installation |
+| Public domain and IP | Private tunnel needs no inbound firewall opening or public MCP domain | Recommended private approach; public plugin submission differs |
+| Database and GPU | No external database or GPU requirement in current source; local reports | Current architecture |
+| Backups and monitoring | Private report storage, log growth control, encrypted backups and service monitoring | Recommended operational practice |
+
+[Official MCP connection documentation](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) · [Secure MCP Tunnel documentation](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+
+## Install using your own AI assistant
+
+Give your AI assistant the prompt below together with the repository URL. Actual execution depends on authorized terminal or SSH access and the assistant's capabilities. Personal authentication and permissions require your participation.
+
+```text
+Securely install and configure Mofid MCP — Iranian Stock Market from this repository on my own server:
+https://github.com/Majid-Mahzarnia/mofid-mcp
+
+Act as a Linux, Python, security and MCP specialist. Inspect the actual source, release, dependency files and deployment configuration before executing anything. Read README.en.md, docs/INSTALL.en.md, docs/CHATGPT.en.md and docs/LOGS.en.md.
+1. Perform read-only checks of OS, architecture, CPU, RAM, free disk, network, sudo access, existing services and version compatibility. Report prerequisites and gaps in a table. Verify current ChatGPT, OpenAI Platform and tunnel eligibility against official documentation.
+2. Present an installation plan, exact file paths, risks and rollback before changes. Prefer an isolated host. Do not modify existing services without authorization.
+3. If you have authorized terminal or SSH execution, carry out safe steps; otherwise provide complete copyable commands one step at a time. Start each shell script with clear. Verify each step and stop on failures.
+4. Configure separate service users, venvs, Chromium, dependencies, private reports and logs, file permissions and systemd. Derive the target UID dynamically. Validate initial authentication and report before enabling the timer and logrotate.
+5. Require me to complete passwords, OTP, CAPTCHA and tunnel registration through trusted official interfaces. Never expose credentials in chat, Git, public logs or visible commands. Do not bypass security challenges.
+6. Keep MCP on loopback, configure an authenticated private tunnel using official instructions and guide me through the authorized ChatGPT workspace connection. Do not open public inbound ports. Obtain approval before subscriptions, charges, firewall changes or access grants.
+7. Test test_connection, browser_status, get_mofid_report and refresh tools. Treat get_portfolio as demo data. Check report timestamps and refresh status. Do not submit buy or sell orders.
+8. Document all five log paths, service status, masked examples, updates, backups and rollback. Deliver a final PASS/FAIL table with actual evidence; never claim an unexecuted or unverified step succeeded.
+Goal: complete deployment within your actual tools and permissions, identifying any personal actions or unavailable access explicitly.
+```
+
 ## Architecture
 
 ![System architecture](docs/images/system-architecture.svg)
