@@ -45,4 +45,9 @@ Illustrative response / پاسخ نمونه (not actual account data):
 See the examples guide for six bilingual use cases. No actual financial figures are disclosed.
 
 ## Publication status | وضعیت انتشار
-Bilingual documentation is published. Source upload, deployment review and GitHub prerelease are pending.
+Source code and bilingual documentation are published under the MIT License. Deployment validation on a clean server and the GitHub prerelease are pending.
+
+سورس و مستندات دوزبانه با مجوز MIT منتشر شده‌اند. بازآزمایی نصب روی سرور تازه و ایجاد پیش‌انتشار GitHub باقی مانده است.
+
+## License | مجوز
+[MIT License](LICENSE) — Copyright (c) 2026 Majid Mahzarnia.
