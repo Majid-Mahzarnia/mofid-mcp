@@ -1,0 +1,5 @@
+# Security
+
+[فارسی](SECURITY.md)
+
+This experimental integration handles sensitive financial data. Use a dedicated machine or isolated service identities. Keep browser profiles, cookies, OTPs, credentials, financial reports, audit logs and tunnel registration files out of Git. Do not expose port 8000 to the public Internet. Authenticate every remote client. Review service permissions, logs and deployment snapshots before enabling them. Stop refresh before reauthentication if browser profiles conflict. No trading actions are implemented in the MCP server. Report suspected security issues privately to the maintainer; never include account data.
