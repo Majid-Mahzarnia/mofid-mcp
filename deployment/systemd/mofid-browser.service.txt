@@ -1,0 +1,31 @@
+# /etc/systemd/system/mofid-browser.service
+[Unit]
+Description=Mofid Browser Service
+After=network-online.target user@999.service
+Wants=network-online.target
+Requires=user@999.service
+
+[Service]
+Type=simple
+User=mofid-agent
+Group=mofid-browser
+SupplementaryGroups=mofid-agent
+Environment=HOME=/home/mofid-agent
+Environment=XDG_RUNTIME_DIR=/run/user/999
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/999/bus
+WorkingDirectory=/home/mofid-agent
+RuntimeDirectory=mofid-browser
+RuntimeDirectoryMode=0750
+UMask=0077
+ExecStart=/opt/mofid-agent/venv/bin/python /opt/mofid-agent/browser_service.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+# /etc/systemd/system/mofid-browser.service.d/logging.conf
+[Service]
+StandardOutput=append:/var/log/portfolio-agent/browser.log
+StandardError=append:/var/log/portfolio-agent/browser.log
+Environment=PYTHONUNBUFFERED=1

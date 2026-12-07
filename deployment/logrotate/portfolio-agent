@@ -1,0 +1,24 @@
+/var/log/portfolio-agent/mcp.log
+/var/log/portfolio-agent/browser.log
+/var/log/portfolio-agent/refresh.log
+/var/log/portfolio-agent/tunnel.log {
+    daily
+    rotate 90
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    dateext
+}
+
+/var/log/portfolio-agent/audit.log {
+    daily
+    rotate 90
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0600 portfolio-mcp portfolio-mcp
+    dateext
+}

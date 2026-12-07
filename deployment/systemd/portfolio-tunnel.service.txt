@@ -1,0 +1,26 @@
+# /etc/systemd/system/portfolio-tunnel.service
+[Unit]
+Description=OpenAI Portfolio MCP Tunnel
+After=network-online.target portfolio-mcp.service
+Wants=network-online.target
+Requires=portfolio-mcp.service
+
+[Service]
+Type=simple
+User=root
+Environment=HOME=/root
+WorkingDirectory=/opt/portfolio-mcp
+ExecStart=/bin/bash -c 'source /root/.config/tunnel-client/runtime.env && exec /usr/local/bin/tunnel-client run --profile portfolio'
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+
+# /etc/systemd/system/portfolio-tunnel.service.d/logging.conf
+[Service]
+StandardOutput=append:/var/log/portfolio-agent/tunnel.log
+StandardError=append:/var/log/portfolio-agent/tunnel.log
+Environment=PYTHONUNBUFFERED=1
