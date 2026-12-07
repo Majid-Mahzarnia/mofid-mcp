@@ -1,66 +1,60 @@
-# MCP مفید - بورس ایران | Mofid MCP
+# MCP مفید — بورس ایران
 
-Target release: `v0.1.0-alpha.1` (alpha, not yet released).
+[English](README.en.md)
 
-## فارسی
-پروژه مستقل برای اتصال هوش مصنوعی به گزارش‌های پرتفوی مفید و تحلیل بازار سرمایه ایران. امکانات سورس آلفا شامل گزارش ذخیره‌شده پرتفوی، تاریخچه معاملات، درخواست به‌روزرسانی و بررسی وضعیت آن است. ابزار تحلیل بازار به صورت مستقل و آزمایشی است؛ بک‌تست تاریخی ندارد. ثبت سفارش و مدیریت خودکار دارایی در نقشه راه آینده قرار دارند. این پروژه محصول رسمی کارگزاری مفید نیست.
+**نسخه:** `v0.1.0-alpha.1` — نسخه عمومی آزمایشی آلفا.
 
-## English
-Independent experimental MCP integration for Mofid brokerage portfolio monitoring and Iranian stock-market research. The alpha source includes cached portfolio reports, transaction-history collection, refresh requests and refresh status. Market scanning is standalone and experimental, without historical backtesting. AI-assisted asset management and order placement are roadmap goals, not implemented trading features. Not an official Mofid product.
+پروژه‌ای مستقل برای اتصال هوش مصنوعی به گزارش‌های پرتفوی کارگزاری مفید و تحلیل بازار سرمایه ایران. امکانات فعلی شامل دریافت گزارش ذخیره‌شده پرتفوی، جمع‌آوری تاریخچه معاملات، درخواست به‌روزرسانی و بررسی وضعیت آن است. ابزار اسکن بازار مستقل و آزمایشی است و بک‌تست تاریخی ندارد. مدیریت هوشمند دارایی و ثبت سفارش در نقشه راه آینده قرار دارند. این پروژه محصول رسمی کارگزاری مفید نیست.
 
-## Architecture | معماری
+## معماری سیستم
 
-![Mofid MCP system architecture](docs/images/system-architecture.svg)
+![معماری کلی سیستم](docs/images/system-architecture.svg)
 
-### Report refresh workflow | فرایند به‌روزرسانی گزارش
+### فرایند به‌روزرسانی گزارش
 
-![Report refresh workflow](docs/images/report-workflow.svg)
+![فرایند به‌روزرسانی گزارش](docs/images/report-workflow.svg)
 
-### Security architecture | معماری امنیتی
+### معماری امنیتی
 
-![Security boundaries](docs/images/security-architecture.svg)
+![معماری امنیتی](docs/images/security-architecture.svg)
 
-These diagrams describe the alpha source and recommended private deployment, not a verified production topology. / نمودارها معماری سورس آلفا و الگوی پیشنهادی نصب خصوصی را نمایش می‌دهند.
+نمودارها معماری سورس آلفا و الگوی پیشنهادی نصب خصوصی را نمایش می‌دهند، نه محیط عملیاتی مستقلاً تأییدشده. ارتباط FastMCP از طریق Streamable HTTP روی Loopback و ارتباط با سرویس مرورگر مجزا از طریق Unix Socket برقرار می‌شود. فناوری‌های اصلی شامل Python، Playwright، Systemd و Logrotate هستند.
 
-FastMCP streamable HTTP on loopback → Unix socket → isolated browser service → local financial reports and refresh worker. Python, Playwright, systemd and logrotate.
+## مستندات
 
-## Security | امنیت
-Never publish credentials, OTPs, cookies, account reports or tunnel registration files. Keep the MCP endpoint private and authenticated. Do not use demo portfolio values as real account data.
+- [راهنمای نصب](docs/INSTALL.md)
+- [نمونه پرامپت و پاسخ](docs/EXAMPLES.md)
+- [امنیت](SECURITY.md)
+- [نقشه راه](ROADMAP.md)
+- [تغییرات نسخه](CHANGELOG.md)
 
-## Installation support | پشتیبانی نصب
-- Telegram: [@majid_mahzarnia](https://t.me/majid_mahzarnia)
-- WhatsApp: `@nima_mahzarnia`
-- Bale: `@majidmahzarnia`
+## نمونه کاربرد
 
-## Documentation | مستندات
+**پرامپت:** آخرین گزارش معتبر پرتفوی را تحلیل کن و محدودیت تازگی داده‌ها را مشخص کن.
 
-- [Installation guide | راهنمای نصب](docs/INSTALL.md)
-- [Example prompts and responses | نمونه پرامپت و پاسخ](docs/EXAMPLES.md)
-- [Security | امنیت](SECURITY.md)
-- [Roadmap | نقشه راه](ROADMAP.md)
-- [Changelog | تغییرات](CHANGELOG.md)
+**پاسخ نمونه (بدون اطلاعات مالی واقعی):**
 
-## Quick example | نمونه کاربرد
-
-**FA:** آخرین گزارش معتبر پرتفوی را تحلیل کن و محدودیت تازگی داده‌ها را مشخص کن.
-
-**EN:** Analyze the latest valid portfolio report and explain data freshness limitations.
-
-Illustrative response / پاسخ نمونه (not actual account data):
-
-| Field / فیلد | Example / نمونه |
+| فیلد | نمونه |
 |---|---|
-| Portfolio value / ارزش دارایی | [MASKED] |
-| Profit/loss / سود و زیان | [MASKED] |
-| Report time / زمان گزارش | [REPORT_TIMESTAMP] |
-| Source / منبع | Cached report |
+| ارزش دارایی | [پنهان] |
+| سود و زیان | [پنهان] |
+| زمان گزارش | [زمان گزارش] |
+| منبع | گزارش ذخیره‌شده |
 
-See the examples guide for six bilingual use cases. No actual financial figures are disclosed.
+## امنیت
 
-## Publication status | وضعیت انتشار
-Source code and bilingual documentation are published under the MIT License. Deployment validation on a clean server and the GitHub prerelease are pending.
+رمز عبور، OTP، کوکی، گزارش حساب و فایل ثبت تونل را منتشر نکنید. دسترسی MCP باید خصوصی و احراز هویت‌شده باشد. داده نمایشی را با اطلاعات واقعی پرتفوی اشتباه نگیرید.
 
-سورس و مستندات دوزبانه با مجوز MIT منتشر شده‌اند. بازآزمایی نصب روی سرور تازه و ایجاد پیش‌انتشار GitHub باقی مانده است.
+## پشتیبانی نصب
 
-## License | مجوز
-[MIT License](LICENSE) — Copyright (c) 2026 Majid Mahzarnia.
+- تلگرام: [@majid_mahzarnia](https://t.me/majid_mahzarnia)
+- واتس‌اپ: `@nima_mahzarnia`
+- بله: `@majidmahzarnia`
+
+## وضعیت انتشار
+
+[نسخه عمومی آلفا](https://github.com/Majid-Mahzarnia/mofid-mcp/releases/tag/v0.1.0-alpha.1) منتشر شده است. نصب روی سرور تازه مستقلاً بازآزمایی نشده است. مستندات شاخه main ممکن است جدیدتر از نسخه انتشار باشند.
+
+## مجوز
+
+[مجوز MIT](LICENSE) — حق نشر ۲۰۲۶، مجید مظهرنیا (Majid Mahzarnia).
