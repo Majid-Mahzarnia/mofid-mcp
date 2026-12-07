@@ -9,6 +9,19 @@ Target release: `v0.1.0-alpha.1` (alpha, not yet released).
 Independent experimental MCP integration for Mofid brokerage portfolio monitoring and Iranian stock-market research. The alpha source includes cached portfolio reports, transaction-history collection, refresh requests and refresh status. Market scanning is standalone and experimental, without historical backtesting. AI-assisted asset management and order placement are roadmap goals, not implemented trading features. Not an official Mofid product.
 
 ## Architecture | معماری
+
+![Mofid MCP system architecture](docs/images/system-architecture.svg)
+
+### Report refresh workflow | فرایند به‌روزرسانی گزارش
+
+![Report refresh workflow](docs/images/report-workflow.svg)
+
+### Security architecture | معماری امنیتی
+
+![Security boundaries](docs/images/security-architecture.svg)
+
+These diagrams describe the alpha source and recommended private deployment, not a verified production topology. / نمودارها معماری سورس آلفا و الگوی پیشنهادی نصب خصوصی را نمایش می‌دهند.
+
 FastMCP streamable HTTP on loopback → Unix socket → isolated browser service → local financial reports and refresh worker. Python, Playwright, systemd and logrotate.
 
 ## Security | امنیت
