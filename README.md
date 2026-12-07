@@ -22,7 +22,9 @@
 
 ## مستندات
 
-- [راهنمای نصب](docs/INSTALL.md)
+- [راهنمای نصب مرحله‌به‌مرحله](docs/INSTALL.md)
+- [راهنمای تصویری اتصال به ChatGPT](docs/CHATGPT.md)
+- [لاگ‌های سرور و عیب‌یابی](docs/LOGS.md)
 - [نمونه پرامپت و پاسخ](docs/EXAMPLES.md)
 - [امنیت](SECURITY.md)
 - [نقشه راه](ROADMAP.md)
