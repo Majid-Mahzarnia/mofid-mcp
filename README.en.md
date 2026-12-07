@@ -7,6 +7,34 @@
 An independent integration for AI-assisted Mofid brokerage portfolio monitoring and Iranian stock-market research. Current capabilities include cached portfolio reporting, transaction-history collection, refresh requests and status checks. Standalone market scanning is experimental and has no historical backtest. AI-assisted asset management and order execution are roadmap goals, not current trading features. Not an official Mofid product.
 
 
+## Advantages and disadvantages
+
+### Advantages
+
+- Conversational access to cached Mofid portfolio and financial reports without repeatedly opening the brokerage website.
+- Less manual work collecting information and preparing analytical reports, with automated refresh requests.
+- Analysis of asset allocation, profit and loss, and concentration using available validated report data.
+- Experimental market research and candidate discovery through the standalone market scanner.
+- Local report storage on a user-managed server, configurable access controls, and separation of the browser and MCP services.
+- Recovery of the last valid report after a failed refresh, with audit logging for monitoring and troubleshooting.
+- MIT-licensed source code that can be inspected, customized and extended.
+- Reduced risk of unintended order execution in this alpha because trading tools are not implemented.
+
+### Disadvantages and limitations
+
+- Alpha-stage software; long-term stability, clean-host deployment and load performance have not been independently validated.
+- Portfolio data is cached rather than necessarily live; report timestamps and refresh status must be checked.
+- Dependence on Mofid website structure and authentication; site changes, expired sessions, CAPTCHA or OTP challenges may interrupt refreshes.
+- Requires hosting, technical installation, maintenance, monitoring, dependency updates and storage management.
+- Potential hosting, network, ChatGPT subscription and OpenAI Platform costs, depending on connection method and account terms.
+- Sensitive financial data may be exposed through misconfiguration, unauthorized access or unsanitized logs. AI processing is also subject to the selected provider's data policies; local report storage does not guarantee that all data remains local.
+- AI may misinterpret data or produce incorrect analysis; outputs must be checked against official reports and reliable data.
+- Standalone experimental market scanning has no historical backtest and cannot guarantee returns or price predictions.
+- Automated asset management and buy/sell order execution remain roadmap goals.
+- Independent project without official Mofid support or guaranteed continued compatibility.
+
+**Summary:** Intended for AI-assisted reporting, portfolio monitoring and research, not as a replacement for official trading systems or professional investment advice.
+
 ## Hardware, software and subscription requirements
 
 Hardware figures are suggested starting estimates for a single user, not validated minimums or benchmark results. Recorded software versions do not guarantee compatibility.
