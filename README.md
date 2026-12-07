@@ -19,5 +19,30 @@ Never publish credentials, OTPs, cookies, account reports or tunnel registration
 - WhatsApp: `@nima_mahzarnia`
 - Bale: `@majidmahzarnia`
 
+## Documentation | مستندات
+
+- [Installation guide | راهنمای نصب](docs/INSTALL.md)
+- [Example prompts and responses | نمونه پرامپت و پاسخ](docs/EXAMPLES.md)
+- [Security | امنیت](SECURITY.md)
+- [Roadmap | نقشه راه](ROADMAP.md)
+- [Changelog | تغییرات](CHANGELOG.md)
+
+## Quick example | نمونه کاربرد
+
+**FA:** آخرین گزارش معتبر پرتفوی را تحلیل کن و محدودیت تازگی داده‌ها را مشخص کن.
+
+**EN:** Analyze the latest valid portfolio report and explain data freshness limitations.
+
+Illustrative response / پاسخ نمونه (not actual account data):
+
+| Field / فیلد | Example / نمونه |
+|---|---|
+| Portfolio value / ارزش دارایی | [MASKED] |
+| Profit/loss / سود و زیان | [MASKED] |
+| Report time / زمان گزارش | [REPORT_TIMESTAMP] |
+| Source / منبع | Cached report |
+
+See the examples guide for six bilingual use cases. No actual financial figures are disclosed.
+
 ## Publication status | وضعیت انتشار
-Initial documentation commit only. Source upload, deployment review and GitHub prerelease are pending.
+Bilingual documentation is published. Source upload, deployment review and GitHub prerelease are pending.
