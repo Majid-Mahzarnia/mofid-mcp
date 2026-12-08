@@ -2,7 +2,7 @@
 
 [فارسی](README.md)
 
-**Version:** `v0.1.0-alpha.1` — public experimental alpha.
+**Version:** `v0.1.0-alpha.2` — experimental alpha prepared for release.
 
 An independent integration for AI-assisted Mofid brokerage portfolio monitoring and Iranian stock-market research. Current capabilities include cached portfolio reporting, transaction-history collection, refresh requests and status checks. Standalone market scanning is experimental and has no historical backtest. AI-assisted asset management and order execution are roadmap goals, not current trading features. Not an official Mofid product.
 
