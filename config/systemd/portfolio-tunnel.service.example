@@ -1,0 +1,39 @@
+# Unit fragment or drop-in
+[Unit]
+Description=OpenAI Portfolio MCP Tunnel
+After=network-online.target portfolio-mcp.service
+Wants=network-online.target
+Requires=portfolio-mcp.service
+
+[Service]
+Type=simple
+User=root
+# REDACTED: Environment
+WorkingDirectory=/opt/portfolio-mcp
+# REVIEW_REQUIRED: ExecStart
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+
+# Unit fragment or drop-in
+[Service]
+StandardOutput=append:/var/log/portfolio-agent/tunnel.log
+StandardError=append:/var/log/portfolio-agent/tunnel.log
+# REDACTED: Environment
+
+# Unit fragment or drop-in
+[Unit]
+Wants=network-online.target
+Requires=portfolio-mcp.service
+After=network-online.target portfolio-mcp.service
+PartOf=portfolio-mcp.service
+
+[Service]
+# REVIEW_REQUIRED: ExecStartPre
+TimeoutStartSec=360
+Restart=always
+RestartSec=10

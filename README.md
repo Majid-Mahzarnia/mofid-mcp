@@ -142,3 +142,16 @@ https://github.com/Majid-Mahzarnia/mofid-mcp
 [مجوز MIT](LICENSE) — حق نشر ۲۰۲۶، مجید محضرنیا.
 
 </div>
+
+## Production source snapshot
+
+The sanitized production snapshot is available under
+`production-src/`.
+
+See:
+- [Project State](PROJECT_STATE.md)
+- [Development Instructions](AGENTS.md)
+- [Project Handoff](docs/PROJECT_HANDOFF.md)
+
+The snapshot requires deployment-specific configuration.
+It has not been certified as a stable release.

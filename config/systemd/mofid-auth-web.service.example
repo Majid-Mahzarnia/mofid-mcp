@@ -1,0 +1,48 @@
+# Unit fragment or drop-in
+[Unit]
+Description=Mofid MCP Authentication Web Interface
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mofid-agent
+Group=mofid-agent
+WorkingDirectory=/opt/mofid-agent
+# REVIEW_REQUIRED: ExecStart
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
+
+# Unit fragment or drop-in
+[Service]
+SupplementaryGroups=mofid-auth-ipc
+
+# Unit fragment or drop-in
+[Service]
+CapabilityBoundingSet=
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+# Unit fragment or drop-in
+[Service]
+User=mofid-auth-web
+Group=mofid-auth-web
+WorkingDirectory=/opt/mofid-auth-web
+# REVIEW_REQUIRED: ExecStart
+# REVIEW_REQUIRED: ExecStart

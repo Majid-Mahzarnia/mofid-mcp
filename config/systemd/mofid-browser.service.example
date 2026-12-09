@@ -1,0 +1,40 @@
+# Unit fragment or drop-in
+[Unit]
+Description=Mofid Browser Service
+After=network-online.target user@999.service
+Wants=network-online.target
+Requires=user@999.service
+
+[Service]
+Type=simple
+User=mofid-agent
+Group=mofid-browser
+SupplementaryGroups=mofid-agent
+# REDACTED: Environment
+# REDACTED: Environment
+# REDACTED: Environment
+WorkingDirectory=/home/mofid-agent
+RuntimeDirectory=mofid-browser
+RuntimeDirectoryMode=0750
+UMask=0077
+# REVIEW_REQUIRED: ExecStart
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+# Unit fragment or drop-in
+[Service]
+SupplementaryGroups=mofid-auth-ipc
+
+# Unit fragment or drop-in
+[Service]
+# REDACTED: LoadCredentialEncrypted
+# REDACTED: LoadCredentialEncrypted
+
+# Unit fragment or drop-in
+[Service]
+StandardOutput=append:/var/log/portfolio-agent/browser.log
+StandardError=append:/var/log/portfolio-agent/browser.log
+# REDACTED: Environment

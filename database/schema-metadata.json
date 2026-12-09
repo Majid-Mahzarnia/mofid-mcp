@@ -1,0 +1,273 @@
+{
+  "user_version": 0,
+  "schema_version": 53,
+  "objects": [
+    {
+      "type": "table",
+      "name": "account_export_windows",
+      "table": "account_export_windows"
+    },
+    {
+      "type": "table",
+      "name": "account_imports",
+      "table": "account_imports"
+    },
+    {
+      "type": "table",
+      "name": "account_opening_balances",
+      "table": "account_opening_balances"
+    },
+    {
+      "type": "table",
+      "name": "account_order_versions",
+      "table": "account_order_versions"
+    },
+    {
+      "type": "table",
+      "name": "account_orders",
+      "table": "account_orders"
+    },
+    {
+      "type": "table",
+      "name": "account_reconciliation",
+      "table": "account_reconciliation"
+    },
+    {
+      "type": "table",
+      "name": "account_reconciliation_events",
+      "table": "account_reconciliation_events"
+    },
+    {
+      "type": "table",
+      "name": "account_sync_state",
+      "table": "account_sync_state"
+    },
+    {
+      "type": "table",
+      "name": "account_transactions",
+      "table": "account_transactions"
+    },
+    {
+      "type": "table",
+      "name": "backtest_v2_runs",
+      "table": "backtest_v2_runs"
+    },
+    {
+      "type": "table",
+      "name": "backtest_v2_trades",
+      "table": "backtest_v2_trades"
+    },
+    {
+      "type": "table",
+      "name": "daily_candles",
+      "table": "daily_candles"
+    },
+    {
+      "type": "table",
+      "name": "extended_asset_history",
+      "table": "extended_asset_history"
+    },
+    {
+      "type": "table",
+      "name": "extended_asset_state",
+      "table": "extended_asset_state"
+    },
+    {
+      "type": "table",
+      "name": "financial_cache",
+      "table": "financial_cache"
+    },
+    {
+      "type": "table",
+      "name": "financial_history",
+      "table": "financial_history"
+    },
+    {
+      "type": "table",
+      "name": "fund_nav",
+      "table": "fund_nav"
+    },
+    {
+      "type": "table",
+      "name": "fund_nav_observations",
+      "table": "fund_nav_observations"
+    },
+    {
+      "type": "table",
+      "name": "global_analysis_imports",
+      "table": "global_analysis_imports"
+    },
+    {
+      "type": "table",
+      "name": "global_ranking_candidates",
+      "table": "global_ranking_candidates"
+    },
+    {
+      "type": "table",
+      "name": "global_symbol_analysis",
+      "table": "global_symbol_analysis"
+    },
+    {
+      "type": "table",
+      "name": "imported_files",
+      "table": "imported_files"
+    },
+    {
+      "type": "table",
+      "name": "incremental_events",
+      "table": "incremental_events"
+    },
+    {
+      "type": "table",
+      "name": "instruments",
+      "table": "instruments"
+    },
+    {
+      "type": "table",
+      "name": "market_backtest_runs",
+      "table": "market_backtest_runs"
+    },
+    {
+      "type": "table",
+      "name": "market_backtest_trades",
+      "table": "market_backtest_trades"
+    },
+    {
+      "type": "table",
+      "name": "market_batch_history",
+      "table": "market_batch_history"
+    },
+    {
+      "type": "table",
+      "name": "market_batch_state",
+      "table": "market_batch_state"
+    },
+    {
+      "type": "table",
+      "name": "market_snapshots",
+      "table": "market_snapshots"
+    },
+    {
+      "type": "table",
+      "name": "market_universe",
+      "table": "market_universe"
+    },
+    {
+      "type": "table",
+      "name": "market_universe_runs",
+      "table": "market_universe_runs"
+    },
+    {
+      "type": "table",
+      "name": "money_flow_discovery_samples",
+      "table": "money_flow_discovery_samples"
+    },
+    {
+      "type": "table",
+      "name": "money_flow_observations",
+      "table": "money_flow_observations"
+    },
+    {
+      "type": "table",
+      "name": "money_flow_symbol_samples",
+      "table": "money_flow_symbol_samples"
+    },
+    {
+      "type": "table",
+      "name": "opportunity_history",
+      "table": "opportunity_history"
+    },
+    {
+      "type": "table",
+      "name": "portfolio_snapshots",
+      "table": "portfolio_snapshots"
+    },
+    {
+      "type": "table",
+      "name": "scan_runs",
+      "table": "scan_runs"
+    },
+    {
+      "type": "table",
+      "name": "sync_state",
+      "table": "sync_state"
+    },
+    {
+      "type": "table",
+      "name": "technical_indicators",
+      "table": "technical_indicators"
+    },
+    {
+      "type": "table",
+      "name": "trade_level_history",
+      "table": "trade_level_history"
+    },
+    {
+      "type": "index",
+      "name": "idx_account_orders_date",
+      "table": "account_orders"
+    },
+    {
+      "type": "index",
+      "name": "idx_account_orders_status",
+      "table": "account_orders"
+    },
+    {
+      "type": "index",
+      "name": "idx_account_transactions_date",
+      "table": "account_transactions"
+    },
+    {
+      "type": "index",
+      "name": "idx_candle_time",
+      "table": "daily_candles"
+    },
+    {
+      "type": "index",
+      "name": "idx_global_candidate_score",
+      "table": "global_ranking_candidates"
+    },
+    {
+      "type": "index",
+      "name": "idx_incremental_run",
+      "table": "incremental_events"
+    },
+    {
+      "type": "index",
+      "name": "idx_money_flow_history",
+      "table": "money_flow_observations"
+    },
+    {
+      "type": "index",
+      "name": "idx_nav_isin",
+      "table": "fund_nav"
+    },
+    {
+      "type": "index",
+      "name": "idx_nav_observed_at",
+      "table": "fund_nav_observations"
+    },
+    {
+      "type": "index",
+      "name": "idx_opportunity_score",
+      "table": "opportunity_history"
+    },
+    {
+      "type": "index",
+      "name": "idx_snapshot_time",
+      "table": "market_snapshots"
+    },
+    {
+      "type": "index",
+      "name": "idx_trade_levels_history",
+      "table": "trade_level_history"
+    },
+    {
+      "type": "index",
+      "name": "idx_universe_group",
+      "table": "market_universe"
+    }
+  ],
+  "schema_test": "PASS",
+  "production_rows_exported": 0
+}

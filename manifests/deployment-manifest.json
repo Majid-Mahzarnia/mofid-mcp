@@ -1,0 +1,174 @@
+{
+  "export_time": "2026-12-09T05:06:23.199402+00:00",
+  "production_host": "agent",
+  "services": {
+    "mofid-auth-web.service": {
+      "properties": [
+        "ActiveState=active",
+        "SubState=running",
+        "Type=simple",
+        "Restart=on-failure",
+        "RestartUSec=5s",
+        "TimeoutStartUSec=1min 30s",
+        "TimeoutStopUSec=1min 30s",
+        "Result=success",
+        "WorkingDirectory=/opt/mofid-auth-web",
+        "CapabilityBoundingSet=cap_net_bind_service",
+        "AmbientCapabilities=cap_net_bind_service",
+        "User=mofid-auth-web",
+        "Group=mofid-auth-web",
+        "SupplementaryGroups=mofid-auth-ipc",
+        "PrivateTmp=yes",
+        "ProtectHome=yes",
+        "ProtectSystem=strict",
+        "NoNewPrivileges=yes"
+      ],
+      "redactions": 3,
+      "deployable": false
+    },
+    "mofid-browser.service": {
+      "properties": [
+        "ActiveState=active",
+        "SubState=running",
+        "Type=simple",
+        "Restart=on-failure",
+        "RestartUSec=5s",
+        "TimeoutStartUSec=1min 30s",
+        "TimeoutStopUSec=1min 30s",
+        "Result=success",
+        "WorkingDirectory=/home/mofid-agent",
+        "CapabilityBoundingSet=cap_chown cap_dac_override cap_dac_read_search cap_fowner cap_fsetid cap_kill cap_setgid cap_setuid cap_setpcap cap_linux_immutable cap_net_bind_service cap_net_broadcast cap_net_admin cap_net_raw cap_ipc_lock cap_ipc_owner cap_sys_module cap_sys_rawio cap_sys_chroot cap_sys_ptrace cap_sys_pacct cap_sys_admin cap_sys_boot cap_sys_nice cap_sys_resource cap_sys_time cap_sys_tty_config cap_mknod cap_lease cap_audit_write cap_audit_control cap_setfcap cap_mac_override cap_mac_admin cap_syslog cap_wake_alarm cap_block_suspend cap_audit_read cap_perfmon cap_bpf cap_checkpoint_restore",
+        "AmbientCapabilities=",
+        "User=mofid-agent",
+        "Group=mofid-browser",
+        "SupplementaryGroups=mofid-agent mofid-auth-ipc",
+        "PrivateTmp=no",
+        "ProtectHome=no",
+        "ProtectSystem=no",
+        "NoNewPrivileges=no"
+      ],
+      "redactions": 7,
+      "deployable": false
+    },
+    "mofid-market.service": {
+      "properties": [
+        "ActiveState=activating",
+        "SubState=start",
+        "Type=oneshot",
+        "Restart=no",
+        "RestartUSec=100ms",
+        "TimeoutStartUSec=16min",
+        "TimeoutStopUSec=1min 30s",
+        "Result=success",
+        "WorkingDirectory=/home/mofid-agent",
+        "CapabilityBoundingSet=cap_chown cap_dac_override cap_dac_read_search cap_fowner cap_fsetid cap_kill cap_setgid cap_setuid cap_setpcap cap_linux_immutable cap_net_bind_service cap_net_broadcast cap_net_admin cap_net_raw cap_ipc_lock cap_ipc_owner cap_sys_module cap_sys_rawio cap_sys_chroot cap_sys_ptrace cap_sys_pacct cap_sys_admin cap_sys_boot cap_sys_nice cap_sys_resource cap_sys_time cap_sys_tty_config cap_mknod cap_lease cap_audit_write cap_audit_control cap_setfcap cap_mac_override cap_mac_admin cap_syslog cap_wake_alarm cap_block_suspend cap_audit_read cap_perfmon cap_bpf cap_checkpoint_restore",
+        "AmbientCapabilities=",
+        "User=mofid-agent",
+        "Group=mofid-agent",
+        "SupplementaryGroups=",
+        "PrivateTmp=no",
+        "ProtectHome=no",
+        "ProtectSystem=no",
+        "NoNewPrivileges=no"
+      ],
+      "redactions": 5,
+      "deployable": false
+    },
+    "mofid-market.timer": {
+      "properties": [
+        "ActiveState=active",
+        "SubState=running",
+        "Result=success"
+      ],
+      "redactions": 0,
+      "deployable": false
+    },
+    "mofid-refresh.service": {
+      "properties": [
+        "ActiveState=inactive",
+        "SubState=dead",
+        "Type=oneshot",
+        "Restart=no",
+        "RestartUSec=100ms",
+        "TimeoutStartUSec=13min 20s",
+        "TimeoutStopUSec=1min 30s",
+        "Result=success",
+        "WorkingDirectory=/home/mofid-agent",
+        "CapabilityBoundingSet=cap_chown cap_dac_override cap_dac_read_search cap_fowner cap_fsetid cap_kill cap_setgid cap_setuid cap_setpcap cap_linux_immutable cap_net_bind_service cap_net_broadcast cap_net_admin cap_net_raw cap_ipc_lock cap_ipc_owner cap_sys_module cap_sys_rawio cap_sys_chroot cap_sys_ptrace cap_sys_pacct cap_sys_admin cap_sys_boot cap_sys_nice cap_sys_resource cap_sys_time cap_sys_tty_config cap_mknod cap_lease cap_audit_write cap_audit_control cap_setfcap cap_mac_override cap_mac_admin cap_syslog cap_wake_alarm cap_block_suspend cap_audit_read cap_perfmon cap_bpf cap_checkpoint_restore",
+        "AmbientCapabilities=",
+        "User=mofid-agent",
+        "Group=mofid-agent",
+        "SupplementaryGroups=",
+        "PrivateTmp=no",
+        "ProtectHome=no",
+        "ProtectSystem=no",
+        "NoNewPrivileges=no"
+      ],
+      "redactions": 5,
+      "deployable": false
+    },
+    "mofid-refresh.timer": {
+      "properties": [
+        "ActiveState=active",
+        "SubState=waiting",
+        "Result=success"
+      ],
+      "redactions": 0,
+      "deployable": false
+    },
+    "portfolio-mcp.service": {
+      "properties": [
+        "ActiveState=active",
+        "SubState=running",
+        "Type=simple",
+        "Restart=on-failure",
+        "RestartUSec=5s",
+        "TimeoutStartUSec=1min 30s",
+        "TimeoutStopUSec=1min 30s",
+        "Result=success",
+        "WorkingDirectory=/opt/portfolio-mcp",
+        "CapabilityBoundingSet=",
+        "AmbientCapabilities=",
+        "User=portfolio-mcp",
+        "Group=portfolio-mcp",
+        "SupplementaryGroups=mofid-browser mofid-browser",
+        "PrivateTmp=yes",
+        "ProtectHome=yes",
+        "ProtectSystem=strict",
+        "NoNewPrivileges=yes"
+      ],
+      "redactions": 2,
+      "deployable": false
+    },
+    "portfolio-tunnel.service": {
+      "properties": [
+        "ActiveState=active",
+        "SubState=running",
+        "Type=simple",
+        "Restart=always",
+        "RestartUSec=10s",
+        "TimeoutStartUSec=6min",
+        "TimeoutStopUSec=1min 30s",
+        "Result=success",
+        "WorkingDirectory=/opt/portfolio-mcp",
+        "CapabilityBoundingSet=cap_chown cap_dac_override cap_dac_read_search cap_fowner cap_fsetid cap_kill cap_setgid cap_setuid cap_setpcap cap_linux_immutable cap_net_bind_service cap_net_broadcast cap_net_admin cap_net_raw cap_ipc_lock cap_ipc_owner cap_sys_module cap_sys_rawio cap_sys_chroot cap_sys_ptrace cap_sys_pacct cap_sys_admin cap_sys_boot cap_sys_nice cap_sys_resource cap_sys_time cap_sys_tty_config cap_mknod cap_lease cap_audit_write cap_audit_control cap_setfcap cap_mac_override cap_mac_admin cap_syslog cap_wake_alarm cap_block_suspend cap_audit_read cap_perfmon cap_bpf cap_checkpoint_restore",
+        "AmbientCapabilities=",
+        "User=root",
+        "Group=",
+        "SupplementaryGroups=",
+        "PrivateTmp=no",
+        "ProtectHome=no",
+        "ProtectSystem=no",
+        "NoNewPrivileges=no"
+      ],
+      "redactions": 4,
+      "deployable": false
+    }
+  },
+  "production_commit": "NOT_VERIFIED",
+  "mcp_version": "NOT_VERIFIED",
+  "unit_tests": "NOT_VERIFIED",
+  "integration_tests": "NOT_VERIFIED",
+  "production_modified": false,
+  "production_services_restarted": false
+}

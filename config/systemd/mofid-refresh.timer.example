@@ -1,0 +1,12 @@
+# Unit fragment or drop-in
+[Unit]
+Description=Check Mofid Refresh Requests
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+Unit=mofid-refresh.service
+
+[Install]
+WantedBy=timers.target

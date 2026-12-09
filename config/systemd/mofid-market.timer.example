@@ -1,0 +1,12 @@
+# Unit fragment or drop-in
+[Unit]
+Description=Automatic Mofid Market Scanner
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=1s
+Unit=mofid-market.service
+
+[Install]
+WantedBy=timers.target

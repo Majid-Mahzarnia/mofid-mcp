@@ -1,0 +1,275 @@
+{
+  "files": [
+    {
+      "path": "production-src/mofid-agent/account_balances.py",
+      "size": 3024,
+      "sha256": "78d10bbb62250a1070a4c5f90a7cc1ae2286f3b62212af4cf8efd3a13b0befe8"
+    },
+    {
+      "path": "production-src/mofid-agent/account_reconciliation.py",
+      "size": 9479,
+      "sha256": "7c0bf1adc103d8d27facac58202ae1cba50eabf67048926872ace3a4cfd4fdc3"
+    },
+    {
+      "path": "production-src/mofid-agent/account_storage.py",
+      "size": 17071,
+      "sha256": "24e8e6ed16958de6bc9babb6907f5a1c36132b77a7f26eede6b166f97541c3f2"
+    },
+    {
+      "path": "production-src/mofid-agent/analyze_reports.py",
+      "size": 6670,
+      "sha256": "47a8c708b6709559cabef957b872e06d5994ee125af260a0a697b6abc40b495d"
+    },
+    {
+      "path": "production-src/mofid-agent/auth_manager.py",
+      "size": 16509,
+      "sha256": "09ef48db1acb338373714199325998f32848aa70f84bb80dfe41f10c6ba45608"
+    },
+    {
+      "path": "production-src/mofid-agent/auth_web.py",
+      "size": 3374,
+      "sha256": "7f6c6ec221b37410e18c65428828dda9082e679c88e0dfcd017fc0369b9ceff2"
+    },
+    {
+      "path": "production-src/mofid-agent/authenticate.py",
+      "size": 6369,
+      "sha256": "aaeec0def2287ceebf12f494a85903effac6c204f3230461296ed55d5f050c61"
+    },
+    {
+      "path": "production-src/mofid-agent/browser_service.py",
+      "size": 14863,
+      "sha256": "203ccd75a1e9a5206747086cac6628ba7490e55c118376468b90e11ebd3b7759"
+    },
+    {
+      "path": "production-src/mofid-agent/build_report.py",
+      "size": 8314,
+      "sha256": "3cfd7a7ab22cf6694c09fa76d64d67ac1d20badc25d7c8d92b1c2284be8fcd1f"
+    },
+    {
+      "path": "production-src/mofid-agent/check_auth.py",
+      "size": 2402,
+      "sha256": "ee7156826f1098bdeced34cb8423e0b7509627286df9e64955426a67329a4317"
+    },
+    {
+      "path": "production-src/mofid-agent/collect_market_data.py",
+      "size": 12124,
+      "sha256": "13a792e658d8c500b123b3670b3f05e566ccc3ebf29db2dfc6c1e09b8e6cf03a"
+    },
+    {
+      "path": "production-src/mofid-agent/collect_market_extended.py",
+      "size": 14500,
+      "sha256": "4e818676120eccafc603b34096b80452ba0df38316a99605e7c8e733cf70d1e6"
+    },
+    {
+      "path": "production-src/mofid-agent/collect_symbol_flow.py",
+      "size": 15991,
+      "sha256": "51f49c75edab9c70e7c359ad1658c97a76cee43c16d181934892d589fbef0f77"
+    },
+    {
+      "path": "production-src/mofid-agent/diagnose_export.py",
+      "size": 8580,
+      "sha256": "a1bd577ec829fe8f63528d249e8bef96d6b4947d0e295079878c5211f7508d9b"
+    },
+    {
+      "path": "production-src/mofid-agent/discover_market.py",
+      "size": 8140,
+      "sha256": "df49befd30fc1ab8fb4fc696195a3fffde5dd92f48dbbda3e0543b10535a46d1"
+    },
+    {
+      "path": "production-src/mofid-agent/discover_market_flow.py",
+      "size": 13132,
+      "sha256": "f7059c502708f9366bee735aaae32de7ebc69d0f108a9f179ab17f6f40f52418"
+    },
+    {
+      "path": "production-src/mofid-agent/discover_money_flow.py",
+      "size": 5730,
+      "sha256": "9e99d6fbc7afad9845e93bd4c9cfb5241f6adf588a022d024848e30711984341"
+    },
+    {
+      "path": "production-src/mofid-agent/discover_money_flow_live.py",
+      "size": 12187,
+      "sha256": "f82d14b2116103bd8a6526a828d086b02bbe2d032d58d0cb0b6041354017d07b"
+    },
+    {
+      "path": "production-src/mofid-agent/download_reports.py",
+      "size": 5813,
+      "sha256": "f922b5f4e378405a7dc9825ff24d3ae32ec6627989f9c1df0a89380f7d1b3002"
+    },
+    {
+      "path": "production-src/mofid-agent/export_history.py",
+      "size": 8963,
+      "sha256": "c068629f19681f07844c062789fc7d3aa1098ddd1008b0b1d26780d75fbe1191"
+    },
+    {
+      "path": "production-src/mofid-agent/export_portfolio.py",
+      "size": 6601,
+      "sha256": "71ef3520cd8eadbc90ddcec5f498f2c6de25da76eb84db166544205f1f2455ee"
+    },
+    {
+      "path": "production-src/mofid-agent/export_reports.py",
+      "size": 4887,
+      "sha256": "c1dc4792e03bf61809496f7eda7e3a91b1f16fcd7074074fe3983d7022405063"
+    },
+    {
+      "path": "production-src/mofid-agent/inspect_account.py",
+      "size": 3602,
+      "sha256": "b117169701c92baba1af357df6d51cec8b523f24f22234b2f87013046c7b93c7"
+    },
+    {
+      "path": "production-src/mofid-agent/inspect_filters.py",
+      "size": 6307,
+      "sha256": "896ed96243c71dbae8adfcd476c69e88a42bd12bca40d2676478f719e0b02480"
+    },
+    {
+      "path": "production-src/mofid-agent/inspect_sections.py",
+      "size": 6958,
+      "sha256": "81aeef06dfca0491afc68df09aebd6b8ca2cadbeb054780983c18b9d5b5e42dd"
+    },
+    {
+      "path": "production-src/mofid-agent/login_browser.py",
+      "size": 1000,
+      "sha256": "3d5403c38c91a621c5df0377d1147e0619267e6e586caab7e634707aa2404fb0"
+    },
+    {
+      "path": "production-src/mofid-agent/market_backtest.py",
+      "size": 17374,
+      "sha256": "91d2a5dcf3b380402e3127d96cfa82905232400c00824151e04ff1849e3eb635"
+    },
+    {
+      "path": "production-src/mofid-agent/market_backtest_v2.py",
+      "size": 22045,
+      "sha256": "6c84d13caeffb061f3e5f42a859483a4486fce3d41aede5a77d7525a8a6bb4a5"
+    },
+    {
+      "path": "production-src/mofid-agent/market_batch_selector.py",
+      "size": 14624,
+      "sha256": "3786a38c33559c9cc3508928195ec16105b54662a2b13190229c8ffdc7f1d8ef"
+    },
+    {
+      "path": "production-src/mofid-agent/market_extended_assets.py",
+      "size": 12259,
+      "sha256": "1fa17e6f7bec0af9d1e4b7422600d6a944223f5da16ec61b2465e2a4a56f6ece"
+    },
+    {
+      "path": "production-src/mofid-agent/market_flow_integration.py",
+      "size": 7006,
+      "sha256": "2aea958be5eb36d8cc099aea5f5c7bab2e3e56246453db092ccc041a13b69f37"
+    },
+    {
+      "path": "production-src/mofid-agent/market_global_ranking.py",
+      "size": 18814,
+      "sha256": "e8460b67458711a8ec8458a432533e92ac5cd2832449437f8ccb9906e5cd92f4"
+    },
+    {
+      "path": "production-src/mofid-agent/market_global_runtime.py",
+      "size": 10413,
+      "sha256": "39d493d3bd2902f8441376ad515c8cab7ccb7310d15df9711bd4b2b72478a57b"
+    },
+    {
+      "path": "production-src/mofid-agent/market_incremental.py",
+      "size": 17199,
+      "sha256": "5bf1979eb03c13315ebae092fccac0ada3b7a71c2dd3494d83b5a56d28bc60c9"
+    },
+    {
+      "path": "production-src/mofid-agent/market_intelligence.py",
+      "size": 15756,
+      "sha256": "bb76dffb3e76e6cecf37895fb149f8b763dddaefe4952653e5d1d6fd33db1a1a"
+    },
+    {
+      "path": "production-src/mofid-agent/market_live_progress.py",
+      "size": 5135,
+      "sha256": "5877eba097e5a816e2459e6c3624da08a112ddc5404573c4822d7e2c476cdeb4"
+    },
+    {
+      "path": "production-src/mofid-agent/market_manager.py",
+      "size": 10059,
+      "sha256": "e0271b2d4a4565957d7354559ee38a44096bd6057097bb16e5a577747fae8894"
+    },
+    {
+      "path": "production-src/mofid-agent/market_money_flow.py",
+      "size": 16206,
+      "sha256": "7df731d6329fc90f6396d861ee43fdb1cd00d106721016a85625870f85d7d22d"
+    },
+    {
+      "path": "production-src/mofid-agent/market_nav.py",
+      "size": 11872,
+      "sha256": "fdf5f7f640a61622f56dece07e9ccded004b01621ead7a11e58c976b28810223"
+    },
+    {
+      "path": "production-src/mofid-agent/market_storage.py",
+      "size": 16037,
+      "sha256": "6519ac891f1ec11948e9757449652283d9d7d1a1279b9f2943405f583420ec20"
+    },
+    {
+      "path": "production-src/mofid-agent/market_trade_levels.py",
+      "size": 15403,
+      "sha256": "4b81b6de9fcf8c1edad596fdf4c78b0bfd22350f0228dfc0f849095b69c0e12d"
+    },
+    {
+      "path": "production-src/mofid-agent/market_universe.py",
+      "size": 7533,
+      "sha256": "f293ac411e8870cb47f9fdcbe79a5bc70d22cce1afe3828d4573f2c23487ea3d"
+    },
+    {
+      "path": "production-src/mofid-agent/market_worker.py",
+      "size": 8457,
+      "sha256": "e7adb8fb2f7b76f5239beca1f2e8fc94e512bed44257d4400a5d406568ce17a7"
+    },
+    {
+      "path": "production-src/mofid-agent/portfolio_final.py",
+      "size": 8530,
+      "sha256": "38627c575636c576ccfecbb1c954be9a6848f52fcaaef3d1c74baa3cf7ebe08a"
+    },
+    {
+      "path": "production-src/mofid-agent/refresh_worker.py",
+      "size": 7784,
+      "sha256": "b0b1c95c7ee3c024081ac6a6bc78abb77e83a6fe7722227cb134105067975f37"
+    },
+    {
+      "path": "production-src/mofid-agent/scan_market.py",
+      "size": 37958,
+      "sha256": "99306d4a4b181ce89822454103f1266b0805d1bfc8d247aa5af63f270a86939f"
+    },
+    {
+      "path": "production-src/mofid-agent/start-login.sh",
+      "size": 1235,
+      "sha256": "ffdf6e3f0df90acba5e90019b93c9263e456b1561967807a5d634a8dfb3ef19e"
+    },
+    {
+      "path": "production-src/mofid-agent/test_browser.py",
+      "size": 1027,
+      "sha256": "aa5c0a06fb49687e041783bbe8598bcbabbc8c298cb90a505c498457190dd2bc"
+    },
+    {
+      "path": "production-src/mofid-agent/test_market_batch.py",
+      "size": 15038,
+      "sha256": "1e047f9ff87f935a99451c308b9da4d89ad09df5b86b41f63ac80456b501e235"
+    },
+    {
+      "path": "production-src/mofid-agent/validate_report.py",
+      "size": 4799,
+      "sha256": "8f0146bcd9bad1aeb4ae03c91c8d28ad832175ea0dced141f2736b7c0aca38dd"
+    },
+    {
+      "path": "production-src/mofid-auth-web/auth_web.py",
+      "size": 10801,
+      "sha256": "77af8bcf9a7ae7195ec59cff3bb3604f70c0c0cf0693cabd069e44df2cd613e6"
+    },
+    {
+      "path": "production-src/portfolio-mcp/audit_logger.py",
+      "size": 2510,
+      "sha256": "fe979ffb38bbb9d2eeb5a564d2c4bcefdafbd7ec1ff66a63009ec73b51bf7c58"
+    },
+    {
+      "path": "production-src/portfolio-mcp/server.py",
+      "size": 5807,
+      "sha256": "84476f99a67383ddf3ba28ebe600ae251f0a15f1b2cf72281346e975c7048342"
+    }
+  ],
+  "ip_placeholder_files": [
+    "production-src/mofid-auth-web/auth_web.py",
+    "production-src/portfolio-mcp/server.py"
+  ],
+  "production_identity": "SANITIZED_SNAPSHOT",
+  "integration_tests": "NOT_VERIFIED"
+}

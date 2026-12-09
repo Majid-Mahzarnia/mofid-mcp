@@ -14,3 +14,13 @@
 
 انتشار اولیه شامل جمع‌آوری گزارش، تاریخچه، اعتبارسنجی، سرویس مرورگر، Refresh، MCP، ثبت وقایع و اسکن آزمایشی است. داده‌ها زنده نیستند، ابزار نمایشی باید از گزارش واقعی تفکیک شود و تنظیمات نصب نیازمند بازبینی هستند.
 - مستندات نصب و امنیت به دو زبان در صفحات مستقل.
+
+## Production source synchronization — 2026-12-09
+
+- Add sanitized production application snapshot.
+- Add database schema and dependency manifests.
+- Add shared browser lock and scanner patch sources.
+- Add global market runtime.
+- Add project state and handoff documentation.
+- Historical Research V7 integration remains pending.
+- Operational and integration verification remain pending.
