@@ -2,10 +2,17 @@
 
 [فارسی](README.md)
 
-**Version:** `v0.1.0-alpha.2` — experimental alpha prepared for release.
+**Version:** `v0.1.0-alpha.3` — experimental production-source snapshot.
 
-An independent integration for AI-assisted Mofid brokerage portfolio monitoring and Iranian stock-market research. Current capabilities include cached portfolio reporting, transaction-history collection, refresh requests and status checks. Standalone market scanning is experimental and has no historical backtest. AI-assisted asset management and order execution are roadmap goals, not current trading features. Not an official Mofid product.
+An independent integration for AI-assisted Mofid brokerage portfolio monitoring and Iranian stock-market research. Current capabilities include cached portfolio reporting, transaction-history collection, refresh requests and status checks. Standalone market scanning is experimental and includes backtest modules whose validity remains unverified. AI-assisted asset management and order execution are roadmap goals, not current trading features. Not an official Mofid product.
 
+
+## New in this snapshot
+
+- Market scanning, incremental history, global analysis, NAV, money flow and MCP progress reporting.
+- Three application components under [production-src](production-src/), [schema](database/schema.sql) and [systemd examples](config/systemd/).
+- [Full changelog](CHANGELOG.en.md), [project state](PROJECT_STATE.md) and [handoff](docs/PROJECT_HANDOFF.md).
+- Experimental snapshot; independent installation and complete operational validation remain unverified.
 
 ## Advantages and disadvantages
 
@@ -29,7 +36,7 @@ An independent integration for AI-assisted Mofid brokerage portfolio monitoring 
 - Potential hosting, network, ChatGPT subscription and OpenAI Platform costs, depending on connection method and account terms.
 - Sensitive financial data may be exposed through misconfiguration, unauthorized access or unsanitized logs. AI processing is also subject to the selected provider's data policies; local report storage does not guarantee that all data remains local.
 - AI may misinterpret data or produce incorrect analysis; outputs must be checked against official reports and reliable data.
-- Standalone experimental market scanning has no historical backtest and cannot guarantee returns or price predictions.
+- Standalone experimental market scanning includes backtest modules whose validity remains unverified and cannot guarantee returns or price predictions.
 - Automated asset management and buy/sell order execution remain roadmap goals.
 - Independent project without official Mofid support or guaranteed continued compatibility.
 

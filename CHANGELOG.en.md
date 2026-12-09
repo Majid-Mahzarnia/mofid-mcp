@@ -2,6 +2,16 @@
 
 [فارسی](CHANGELOG.md)
 
+## v0.1.0-alpha.3 — Production source synchronization (2026-12-09)
+
+- Publishes 53 source files across Agent, MCP and Auth Web, including Global Runtime.
+- Includes batch selection, incremental history storage, global analysis and ranking, NAV and money-flow modules where valid data is available.
+- Includes patch sources V1 (browser lock waiting), V3 (coverage), V4 (analysis priority), V5 (diagnostics), V6 (bounded GET retries). Source presence is not functional verification.
+- Adds SQLite schema with 53 objects, eight systemd examples, source, publication and dependency manifests, and project handoff documents.
+- SHA256, syntax and schema reconstruction passed; Gitleaks reported no leaks.
+- V7 is not integrated; unit/integration tests, clean-host deployment, backtest validation and authentication stability remain unverified.
+- Deployment-specific addresses are replaced; systemd examples are not deployment-ready. No real order execution is implemented in MCP.
+
 ## v0.1.0-alpha.2 — prepared for release
 
 - Separate Persian and English documentation.

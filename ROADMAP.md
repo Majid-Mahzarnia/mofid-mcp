@@ -6,10 +6,12 @@
 - مرحله بعد: نصب تکرارپذیر، تست یکپارچه، اعتبارسنجی، بک‌تست و پایش بهتر.
 - آینده: مدیریت دارایی، شناسایی سهام، کنترل ریسک و ثبت سفارش پس از تأیید صریح کاربر. ثبت سفارش در MCP فعلی پیاده‌سازی نشده است.
 
-## Production development priorities
+## اولویت‌های توسعه
 
-- P0: Authentication synchronization and scanner recovery.
-- P0: Auth Web stability and exact scanner error reporting.
-- P1: Historical analysis module and MCP integration.
-- P1: Coverage instrumentation and incremental processing.
-- P2: Backtesting, risk models and deployment verification.
+- P0: همگام‌سازی احراز هویت، توقف چرخه خطا و بازیابی Scanner؛ معیار: وضعیت صحیح نشست و Resume پس از ورود.
+- P0: رفع Hang پنل Auth Web و گزارش علت دقیق خطا؛ معیار: تست عملیاتی و Timeout معتبر.
+- P1: ادغام V7 و تفکیک تحلیل تاریخی از صلاحیت معامله؛ معیار: تست شاخص‌ها و ابزار Read-only MCP.
+- P1: اندازه‌گیری پوشش و پردازش افزایشی؛ معیار: شمارنده‌های بدون همپوشانی و Benchmark مستند.
+- P2: اعتبارسنجی بک‌تست، ریسک و نصب؛ معیار: تست مستقل و CI بدون Deploy خودکار.
+
+همه موارد بالا باز هستند.

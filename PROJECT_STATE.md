@@ -28,3 +28,7 @@ Known issues:
 
 See manifests for source identity and publication hashes.
 Published IP placeholders require deployment configuration.
+
+Release version: v0.1.0-alpha.3 (experimental pre-release).
+Production snapshot commit: 47e363d5fc02118c965bb3cde3e212a5c1e0ff3f.
+53 source files, 8 systemd examples, 53 schema objects. Gitleaks reported no leaks in the staged publication scan. 18 files had trailing blank lines normalized; two files had deployment-specific IP placeholders. No production service changes.

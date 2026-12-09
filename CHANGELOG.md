@@ -2,6 +2,17 @@
 
 [English](CHANGELOG.en.md)
 
+## v0.1.0-alpha.3 — همگام‌سازی سورس Production (2026-12-09)
+
+- انتشار ۵۳ فایل سورس از سه مؤلفه Agent، MCP و Auth Web و ماژول Global Runtime.
+- به‌روزرسانی Scanner با انتخاب Batch، ذخیره تاریخچه Incremental، تحلیل و رتبه‌بندی سراسری، داده NAV و جریان پول در صورت اعتبار داده.
+- ثبت اصلاحیه‌های V1 (انتظار Browser Lock)، V3 (پوشش)، V4 (اولویت تحلیل)، V5 (تشخیص خطا) و V6 (Retry محدود GET). وجود سورس به معنای تأیید عملکرد نیست.
+- انتشار Schema شامل ۵۳ شیء SQLite، هشت نمونه Systemd و Manifestهای سورس، انتشار و وابستگی‌ها.
+- افزودن AGENTS، PROJECT_STATE و PROJECT_HANDOFF.
+- بررسی SHA256، Syntax و بازسازی Schema موفق؛ Gitleaks هیچ Secret شناسایی نکرد.
+- V7 هنوز به محصول متصل نشده است؛ تست Unit/Integration، نصب تازه، اعتبارسنجی Backtest و پایداری احراز هویت باقی مانده‌اند.
+- آدرس‌های اختصاصی در نسخه انتشار جایگزین شده‌اند؛ نمونه‌های Systemd آماده نصب مستقیم نیستند. ثبت سفارش واقعی در MCP پیاده‌سازی نشده است.
+
 ## v0.1.0-alpha.2 — آماده انتشار
 
 - تفکیک کامل مستندات فارسی و انگلیسی.
@@ -15,12 +26,3 @@
 انتشار اولیه شامل جمع‌آوری گزارش، تاریخچه، اعتبارسنجی، سرویس مرورگر، Refresh، MCP، ثبت وقایع و اسکن آزمایشی است. داده‌ها زنده نیستند، ابزار نمایشی باید از گزارش واقعی تفکیک شود و تنظیمات نصب نیازمند بازبینی هستند.
 - مستندات نصب و امنیت به دو زبان در صفحات مستقل.
 
-## Production source synchronization — 2026-12-09
-
-- Add sanitized production application snapshot.
-- Add database schema and dependency manifests.
-- Add shared browser lock and scanner patch sources.
-- Add global market runtime.
-- Add project state and handoff documentation.
-- Historical Research V7 integration remains pending.
-- Operational and integration verification remain pending.
