@@ -141,5 +141,71 @@ def get_mofid_refresh_status() -> dict:
     """Check the current Mofid refresh operation, last successful update, and authentication status."""
     return browser_request("refresh_status")
 
+
+@mcp.tool()
+@audited
+def request_mofid_login() -> dict:
+    """Start Mofid authentication when the user requests account
+    information and the existing session has expired.
+    Uses credentials stored on Agent. If OTP is required,
+    direct the user to the protected authentication page.
+    Never request OTP in chat.
+    Authentication success automatically queues portfolio refresh.
+    """
+    result = browser_request("start_auth")
+    result["authentication_url"] = "https://192.0.2.1/"
+    return result
+
+@mcp.tool()
+@audited
+def get_mofid_auth_status() -> dict:
+    """Check authentication progress.
+    If OTP_REQUIRED, ask the user to use the protected web page.
+    If AUTHENTICATED, check refresh status and continue the
+    original financial report request using the latest report.
+    """
+    result = browser_request("auth_status")
+
+    if result.get("status") == "OTP_REQUIRED":
+        result["authentication_url"] = "https://192.0.2.1/"
+
+    return result
+
+
+@mcp.tool()
+@audited
+def get_market_opportunities() -> dict:
+    """Return research candidates for the Iran stock market.
+
+    Includes ten eligible candidates per investment horizon,
+    equities and funds, moderate risk profile, technical scores,
+    fundamental scores where available, liquidity and risk scores.
+
+    Check freshness and last trade date before using prices.
+    Scores are not probabilities of future profit.
+    No trading action is performed.
+    """
+    return browser_request("market_opportunities")
+
+
+@mcp.tool()
+@audited
+def refresh_market_scan() -> dict:
+    """Queue an updated read-only market analysis.
+    Returns immediately without waiting for the scan.
+    Use get_market_scan_status to check completion.
+    """
+    return browser_request("market_refresh")
+
+
+@mcp.tool()
+@audited
+def get_market_scan_status() -> dict:
+    """Return market scanner status, latest successful report,
+    report age, pending request and processing stage.
+    """
+    return browser_request("market_status")
+
+
 if __name__ == "__main__":
     mcp.run(transport="streamable-http")

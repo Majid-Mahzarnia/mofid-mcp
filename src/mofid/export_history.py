@@ -20,7 +20,11 @@ PROFILE = COMMON / "mofid-auth"
 WORK = COMMON / "download-work"
 REPORTS = Path.home() / "reports/history"
 
-START_DATE = "1380/01/01"
+from account_storage import get_start_date
+from account_reconciliation import (
+    choose_start,
+    register_export
+)
 
 def normalize(value):
 
@@ -166,6 +170,11 @@ def inspect_report(file):
 
 def export_history(page, category, path):
 
+    START_DATE = choose_start(
+        category,
+        get_start_date(category)
+    )
+
     print(
         "\n========== " + category.upper() + " ==========",
         flush=True
@@ -305,6 +314,13 @@ def export_history(page, category, path):
     print("FILE SIZE:", destination.stat().st_size)
 
     inspect_report(destination)
+
+    register_export(
+        category,
+        destination.name,
+        START_DATE,
+        normalize(end.input_value())
+    )
 
     print("HISTORY EXPORT: PASS")
 

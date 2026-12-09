@@ -420,9 +420,71 @@ class Handler(socketserver.StreamRequestHandler):
 
                 result = browser_probe(command)
 
-            elif command in (
-                "login_status", "session_status"
-            ):
+            elif command == "start_auth":
+
+                from auth_manager import start_authentication
+
+                result = start_authentication(
+                    request_mofid_refresh
+                )
+
+            elif command == "auth_status":
+
+                from auth_manager import auth_result
+
+                result = auth_result()
+
+            elif command == "market_opportunities":
+
+                from market_manager import get_market_opportunities
+
+                result = get_market_opportunities()
+
+            elif command == "market_refresh":
+
+                from market_manager import request_market_scan
+
+                result = request_market_scan()
+
+            elif command == "market_status":
+
+                from market_manager import get_market_scan_status
+
+                result = get_market_scan_status()
+
+            elif command == "login_status":
+
+                from auth_manager import (
+                    get_auth_status,
+                    verify_live_session
+                )
+
+                live = verify_live_session()
+                auth = get_auth_status()
+                refresh = mofid_refresh_status()
+
+                result = {
+                    "status": live.get("status", "UNKNOWN"),
+                    "authenticated": live.get("authenticated"),
+                    "credential_ready": auth.get("credential_ready", False),
+                    "profile_exists": auth.get("profile_exists", False),
+                    "authentication_required": (
+                        live.get("status") == "AUTH_REQUIRED"
+                    ),
+                    "session_verified_live": (
+                        live.get("status") in (
+                            "AUTHENTICATED",
+                            "AUTH_REQUIRED"
+                        )
+                    ),
+                    "last_success_at": refresh.get("last_success_at"),
+                    "refresh_status": refresh.get("status"),
+                    "error": live.get("error"),
+                    "mode": "REAL_ACCOUNT_STATUS",
+                    "time": timestamp()
+                }
+
+            elif command == "session_status":
 
                 result = {
                     "status": "NOT_CONFIGURED",
@@ -458,6 +520,10 @@ class Handler(socketserver.StreamRequestHandler):
 
         except (BrokenPipeError, ConnectionResetError):
             pass
+
+from auth_manager import start_auth_ipc
+
+auth_ipc_server = start_auth_ipc()
 
 if os.path.exists(SOCKET_PATH):
     os.unlink(SOCKET_PATH)

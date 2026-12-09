@@ -15,6 +15,9 @@ ROOT = Path.home() / "reports"
 HISTORY = ROOT / "history"
 OUTPUT = ROOT / "mofid-report.json"
 
+from account_storage import load_account_history
+from account_reconciliation import mark_processed
+
 def normalize(value):
 
     if value is None:
@@ -257,9 +260,11 @@ trades_file = latest(
 
 portfolio = read_portfolio(portfolio_file)
 
-transactions = read_excel(transactions_file)
+transactions, trades = load_account_history(
+    transactions_file,
+    trades_file
+)
 
-trades = read_excel(trades_file)
 
 executed = [
     item for item in trades
@@ -307,7 +312,9 @@ report = {
     "validation": {
         "history_completeness_verified": False,
         "aggregate_return_verified": False,
-        "completed_orders_deduplicated": False,
+        "completed_orders_deduplicated": True,
+        "history_storage": "SQLITE_INCREMENTAL",
+        "transaction_identity_verified": False,
         "alert_basis": "reported_share_return_percent"
     }
 }
@@ -327,6 +334,11 @@ temporary.write_text(
 
 temporary.chmod(0o600)
 temporary.replace(OUTPUT)
+
+mark_processed(
+    transactions_file,
+    trades_file
+)
 
 print("========== REPORT VALIDATION ==========")
 print("CURRENCY: IRR")

@@ -1,6 +1,6 @@
 {
   "export_time": "2026-12-09T05:06:23.199402+00:00",
-  "source_version": "NOT_VERIFIED",
+  "source_version": "LIVE_INVENTORY_COMPARED_2026-12-09",
   "repository": "Majid-Mahzarnia/mofid-mcp",
   "files": [
     {
@@ -144,16 +144,6 @@
       "patch_markers": []
     },
     {
-      "path": "production-src/mofid-agent/discover_market.py",
-      "component": "mofid-agent",
-      "size": 8140,
-      "sha256": "df49befd30fc1ab8fb4fc696195a3fffde5dd92f48dbbda3e0543b10535a46d1",
-      "source_mtime": "2026-12-06T20:16:57.402434+00:00",
-      "export_time": "2026-12-09T05:06:23.199402+00:00",
-      "sanitization": "PATTERN_SCAN_PASSED",
-      "patch_markers": []
-    },
-    {
       "path": "production-src/mofid-agent/discover_market_flow.py",
       "component": "mofid-agent",
       "size": 13133,
@@ -164,11 +154,11 @@
       "patch_markers": []
     },
     {
-      "path": "production-src/mofid-agent/discover_money_flow.py",
+      "path": "production-src/mofid-agent/discover_market.py",
       "component": "mofid-agent",
-      "size": 5731,
-      "sha256": "de42ba8e8e4bf9c9dab821ab3e9bb96520543de86b3d6d640193c690c16e0352",
-      "source_mtime": "2026-12-08T09:46:14.017548+00:00",
+      "size": 8140,
+      "sha256": "df49befd30fc1ab8fb4fc696195a3fffde5dd92f48dbbda3e0543b10535a46d1",
+      "source_mtime": "2026-12-06T20:16:57.402434+00:00",
       "export_time": "2026-12-09T05:06:23.199402+00:00",
       "sanitization": "PATTERN_SCAN_PASSED",
       "patch_markers": []
@@ -179,6 +169,16 @@
       "size": 12188,
       "sha256": "b16e0c2f7a2426184d7d2bbb1b4638ebbcbad1e5d9b379fa865b2012c17ae638",
       "source_mtime": "2026-12-08T09:50:05.051364+00:00",
+      "export_time": "2026-12-09T05:06:23.199402+00:00",
+      "sanitization": "PATTERN_SCAN_PASSED",
+      "patch_markers": []
+    },
+    {
+      "path": "production-src/mofid-agent/discover_money_flow.py",
+      "component": "mofid-agent",
+      "size": 5731,
+      "sha256": "de42ba8e8e4bf9c9dab821ab3e9bb96520543de86b3d6d640193c690c16e0352",
+      "source_mtime": "2026-12-08T09:46:14.017548+00:00",
       "export_time": "2026-12-09T05:06:23.199402+00:00",
       "sanitization": "PATTERN_SCAN_PASSED",
       "patch_markers": []
@@ -264,21 +264,21 @@
       "patch_markers": []
     },
     {
-      "path": "production-src/mofid-agent/market_backtest.py",
-      "component": "mofid-agent",
-      "size": 17375,
-      "sha256": "7f39324dec7ac36a3cb48f09018a56a7e03f063237088c2b5ad842602530eca4",
-      "source_mtime": "2026-12-08T09:59:57.724149+00:00",
-      "export_time": "2026-12-09T05:06:23.199402+00:00",
-      "sanitization": "PATTERN_SCAN_PASSED",
-      "patch_markers": []
-    },
-    {
       "path": "production-src/mofid-agent/market_backtest_v2.py",
       "component": "mofid-agent",
       "size": 22046,
       "sha256": "90ca02528f86f6fbaa48963b01c73a372500ecee2939c33d255d89f9f0ff2fbd",
       "source_mtime": "2026-12-08T10:01:35.900872+00:00",
+      "export_time": "2026-12-09T05:06:23.199402+00:00",
+      "sanitization": "PATTERN_SCAN_PASSED",
+      "patch_markers": []
+    },
+    {
+      "path": "production-src/mofid-agent/market_backtest.py",
+      "component": "mofid-agent",
+      "size": 17375,
+      "sha256": "7f39324dec7ac36a3cb48f09018a56a7e03f063237088c2b5ad842602530eca4",
+      "source_mtime": "2026-12-08T09:59:57.724149+00:00",
       "export_time": "2026-12-09T05:06:23.199402+00:00",
       "sanitization": "PATTERN_SCAN_PASSED",
       "patch_markers": []
@@ -324,6 +324,16 @@
       "source_mtime": "2026-12-08T10:07:39.970153+00:00",
       "export_time": "2026-12-09T05:06:23.199402+00:00",
       "sanitization": "PATTERN_SCAN_PASSED",
+      "patch_markers": []
+    },
+    {
+      "path": "production-src/mofid-agent/market_global_runtime.py",
+      "component": "mofid-agent",
+      "size": 10414,
+      "sha256": "32a2877e5fdb8d004ffcc2e75370c4023573b4c884db43b7ce2b14871c806a8c",
+      "source_mtime": null,
+      "export_time": null,
+      "sanitization": "WHITESPACE_NORMALIZED_IN_PUBLICATION; LIVE_AST_MATCH_REPORTED",
       "patch_markers": []
     },
     {
@@ -502,6 +512,16 @@
       "patch_markers": []
     },
     {
+      "path": "production-src/mofid-auth-web/auth_web.py",
+      "component": "mofid-auth-web",
+      "size": 10822,
+      "sha256": "244069a622701e9178ed94d9cc1668c0bfc94ee71a10d61ced1c9dcf91ed18fb",
+      "source_mtime": "2026-12-08T08:08:19.446533+00:00",
+      "export_time": "2026-12-09T05:06:23.199402+00:00",
+      "sanitization": "PATTERN_SCAN_PASSED",
+      "patch_markers": []
+    },
+    {
       "path": "production-src/portfolio-mcp/audit_logger.py",
       "component": "portfolio-mcp",
       "size": 2510,
@@ -517,16 +537,6 @@
       "size": 5817,
       "sha256": "4ee6a7266e72b1b13d73a96077edfa22741b43ed2ffde9d2299f0014a0baaaf3",
       "source_mtime": "2026-12-08T09:02:34.360817+00:00",
-      "export_time": "2026-12-09T05:06:23.199402+00:00",
-      "sanitization": "PATTERN_SCAN_PASSED",
-      "patch_markers": []
-    },
-    {
-      "path": "production-src/mofid-auth-web/auth_web.py",
-      "component": "mofid-auth-web",
-      "size": 10822,
-      "sha256": "244069a622701e9178ed94d9cc1668c0bfc94ee71a10d61ced1c9dcf91ed18fb",
-      "source_mtime": "2026-12-08T08:08:19.446533+00:00",
       "export_time": "2026-12-09T05:06:23.199402+00:00",
       "sanitization": "PATTERN_SCAN_PASSED",
       "patch_markers": []
@@ -551,5 +561,6 @@
     ],
     "HISTORICAL_RESEARCH_V7": []
   },
-  "marker_presence_is_not_functional_test": true
+  "marker_presence_is_not_functional_test": true,
+  "verification_note": "Original live hashes are not publication hashes. See publication-manifest.json for published bytes. Added missing runtime inventory entry from operator-provided SHA256 on 2026-12-09; original mtime/export time unknown."
 }

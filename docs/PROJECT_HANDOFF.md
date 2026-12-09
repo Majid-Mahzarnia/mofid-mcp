@@ -18,8 +18,7 @@ Production data is excluded from publication.
 ## Source layout
 
 The production-src directory contains the sanitized
-production snapshot. Earlier source directories are
-retained for historical compatibility.
+production snapshot. The src directories mirror the sanitized snapshot; src/market is a compatibility subset.
 
 ## Services
 
@@ -77,3 +76,7 @@ scanner status through Portfolio Monitor MCP.
 Do not infer production health from cached reports.
 Do not deploy the sanitized snapshot without restoring
 required deployment-specific configuration and testing.
+
+## Current operator decision (2026-12-09)
+
+Only document and synchronize the existing system directly on main. Do not implement upgrades, create a new development environment, install dependencies, restart services, or change live databases without explicit authorization. Future priorities above are deferred, not approved work. Read [live inventory](LIVE_SNAPSHOT_2026-12-09.md) and [tool contract](TOOL_CONTRACT.md). The latest scanner failure remains undiagnosed. Do not expose private runtime configuration.

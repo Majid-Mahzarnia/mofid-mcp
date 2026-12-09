@@ -175,6 +175,15 @@ with sync_playwright() as p:
 
                 otp = getpass.getpass("Verification code: ")
 
+                remember = page.locator(
+                    "#RememberMe:visible"
+                )
+
+                if remember.count() == 1:
+                    if remember.is_enabled():
+                        remember.check(timeout=5000)
+                        print("Remember Me: ENABLED")
+
                 otp_field.fill(otp)
 
                 del otp
@@ -224,4 +233,3 @@ with sync_playwright() as p:
         context.close()
 
     print("========== SESSION CLOSED ==========")
-

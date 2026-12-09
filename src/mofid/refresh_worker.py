@@ -250,7 +250,11 @@ with LOCK.open("a") as lock:
         trigger=trigger,
         stage="PRE_CHECK",
         started_at=now(),
-        last_attempt_epoch=time.time()
+        last_attempt_epoch=time.time(),
+        completed_at=None,
+        duration_seconds=None,
+        error=None,
+        error_type=None
     )
 
     log(
@@ -350,7 +354,8 @@ with LOCK.open("a") as lock:
             last_success_at=now(),
             duration_seconds=duration,
             report_generated_at=report["generated_at"],
-            error=None
+            error=None,
+            error_type=None
         )
 
         log(

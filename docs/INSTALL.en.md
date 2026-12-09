@@ -1,5 +1,8 @@
 # Deployment guide
 
+
+> **Current snapshot (2026-12-09):** [live reconciliation](LIVE_SNAPSHOT_2026-12-09.md) and [16-tool contract](TOOL_CONTRACT.md). Canonical sanitized source is in production-src; src mirrors it. The earlier installation recipe alone does not cover all Auth Web and Scanner services; inspect config/systemd examples and restore private deployment configuration separately. Clean installation and integration tests remain unverified. No V2 upgrade or production deployment is part of this sync.
+
 [فارسی](INSTALL.md)
 
 1. Prepare an AMD64 Ubuntu host with systemd, Python, venv, Git, Chromium Snap and network access to Mofid. The export records an existing installation, not a minimum supported version.

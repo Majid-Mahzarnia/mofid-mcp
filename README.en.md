@@ -1,5 +1,8 @@
 # Mofid MCP — Iranian Stock Market
 
+
+> **Current snapshot (2026-12-09):** [live reconciliation](docs/LIVE_SNAPSHOT_2026-12-09.md) and [16-tool contract](docs/TOOL_CONTRACT.md). Canonical sanitized source is in production-src; src mirrors it. The earlier installation recipe alone does not cover all Auth Web and Scanner services; inspect config/systemd examples and restore private deployment configuration separately. Clean installation and integration tests remain unverified. No V2 upgrade or production deployment is part of this sync.
+
 [فارسی](README.md)
 
 **Version:** `v0.1.0-alpha.3` — experimental production-source snapshot.

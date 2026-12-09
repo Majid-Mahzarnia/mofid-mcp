@@ -224,6 +224,15 @@ def request_data(
         ("GET", "Rlc/MarketMap")
     }
 
+    if (
+        method == "GET"
+        and re.fullmatch(
+            r"Rlc/FullInfo/[A-Z0-9]{12}",
+            endpoint
+        )
+    ):
+        allowed.add((method, endpoint))
+
     if (method, endpoint) not in allowed:
         raise RuntimeError("ENDPOINT NOT ALLOWED")
 
@@ -292,6 +301,105 @@ def request_data(
 
     finally:
         response.dispose()
+
+
+# MARKET_API_TRANSIENT_RETRY_V6
+
+import inspect as market_retry_inspect
+import sys as market_retry_sys
+
+_market_request_data_original = request_data
+
+_market_request_signature = (
+    market_retry_inspect.signature(
+        _market_request_data_original
+    )
+)
+
+_MARKET_TRANSIENT_ERRORS = frozenset({
+    "HTTP_500",
+    "HTTP_502",
+    "HTTP_503",
+    "HTTP_504"
+})
+
+_MARKET_RETRY_BUDGET = 6
+_market_retry_used = 0
+
+
+def request_data(*args, **kwargs):
+
+    global _market_retry_used
+
+    bound = _market_request_signature.bind(
+        *args,
+        **kwargs
+    )
+
+    bound.apply_defaults()
+
+    method = str(
+        bound.arguments.get("method", "")
+    ).upper()
+
+    if method != "GET":
+
+        return _market_request_data_original(
+            *args,
+            **kwargs
+        )
+
+    for attempt in range(3):
+
+        try:
+
+            return _market_request_data_original(
+                *args,
+                **kwargs
+            )
+
+        except RuntimeError as exc:
+
+            reason = str(exc)
+
+            if reason not in _MARKET_TRANSIENT_ERRORS:
+                raise
+
+            if (
+                attempt >= 2
+                or _market_retry_used
+                >= _MARKET_RETRY_BUDGET
+            ):
+
+                print(
+                    "MARKET_API_RETRY_EXHAUSTED",
+                    reason,
+                    file=market_retry_sys.stderr,
+                    flush=True
+                )
+
+                raise
+
+            _market_retry_used += 1
+
+            delay = 5 * (2 ** attempt)
+
+            print(
+                "MARKET_API_TRANSIENT_RETRY",
+                reason,
+                "ATTEMPT",
+                attempt + 1,
+                "DELAY",
+                delay,
+                "USED_BUDGET",
+                _market_retry_used,
+                file=market_retry_sys.stderr,
+                flush=True
+            )
+
+            time.sleep(delay)
+
+
 
 def validate_chart(data):
 
@@ -657,51 +765,42 @@ def calculate_indicators(chart):
         )
     }
 
-def select_candidates(rows):
 
-    selected = []
+def select_candidates(rows, context=None):
 
-    for unit, limit in GROUPS.items():
+    # EXTENDED_MARKET_COLLECTION_V1
 
-        group = [
-            row for row in rows
-            if row.get("marketUnit") == unit
-            and (row.get("value") or 0) > 0
-            and (row.get("price") or 0) > 0
-        ]
+    from market_batch_selector import select_batch
 
-        group.sort(
-            key=lambda row: row["value"],
-            reverse=True
-        )
+    from market_extended_assets import collect_extended
 
-        chosen = []
-        sectors = Counter()
+    selected = select_batch(rows, RUN_ID)
 
-        # Limit initial equity-sector concentration.
-        for row in group:
+    if context is not None:
 
-            sector = row.get("sector")
+        try:
 
-            if unit == 1 and sectors[sector] >= 4:
-                continue
+            collect_extended(
+                request_data,
+                context,
+                rows,
+                RUN_ID
+            )
 
-            chosen.append(row)
-            sectors[sector] += 1
+        except Exception as exc:
 
-            if len(chosen) >= limit:
-                break
+            if "STOP_HTTP_" in str(exc):
+                raise
 
-        selected.extend(chosen)
-
-        log(
-            "GROUP_SELECTION",
-            group=GROUP_NAMES[unit],
-            available=len(group),
-            selected=len(chosen)
-        )
+            print(
+                "EXTENDED_COLLECTION_ERROR:",
+                type(exc).__name__,
+                flush=True
+            )
 
     return selected
+
+
 
 def score_item(item, horizon):
 
@@ -849,9 +948,44 @@ def score_item(item, horizon):
         "status": "RESEARCH_CANDIDATE"
     }
 
+from market_incremental import (
+    incremental_chart,
+    cached_financial
+)
+
+from market_nav import (
+    collect_nav,
+    quote_metrics,
+    enrich_rankings
+)
+
+_capture_request_original = capture_request
+
+def capture_request(request):
+
+    location = urlsplit(request.url)
+
+    if (
+        request.method == "GET"
+        and location.scheme == "https"
+        and location.hostname == "mofidonline.com"
+        and location.port in (None, 443)
+        and re.fullmatch(
+            r"/apigateway/api/v1/Rlc/FullInfo/[A-Z0-9]{12}",
+            location.path
+        )
+    ):
+
+        allowed_paths.add(location.path)
+
+    return _capture_request_original(request)
+
+
 lock_path = HOME / "refresh/worker.lock"
 
 with lock_path.open("a") as lock:
+
+    # SHARED_BROWSER_LOCK_WAIT_V1
 
     try:
 
@@ -862,8 +996,14 @@ with lock_path.open("a") as lock:
 
     except BlockingIOError:
 
-        log("SCAN_END", status="BUSY")
-        raise SystemExit(2)
+        log("BROWSER_LOCK_WAIT")
+
+        fcntl.flock(
+            lock,
+            fcntl.LOCK_EX
+        )
+
+        log("BROWSER_LOCK_ACQUIRED")
 
     OUTPUT.mkdir(mode=0o700)
 
@@ -873,6 +1013,41 @@ with lock_path.open("a") as lock:
 
     analyzed = []
     skipped = []
+
+    # MARKET_COVERAGE_OPTIMIZATION_V3
+
+    import sqlite3 as coverage_sqlite
+    import sys as coverage_sys
+
+    HISTORY_ONLY_LIMIT = 12
+    history_only_attempts = 0
+
+    coverage_db = HOME / "database/market.db"
+
+    coverage_conn = coverage_sqlite.connect(
+        coverage_db.as_uri() + "?mode=ro",
+        uri=True,
+        timeout=5
+    )
+
+    try:
+
+        history_ready = {
+            row[0]
+            for row in coverage_conn.execute(
+                '''
+                SELECT isin
+                FROM daily_candles
+                WHERE adjusted = 1
+                GROUP BY isin
+                HAVING COUNT(*) >= 60
+                '''
+            )
+        }
+
+    finally:
+
+        coverage_conn.close()
 
     with sync_playwright() as p:
 
@@ -948,7 +1123,7 @@ with lock_path.open("a") as lock:
 
             save("market-map.json", fresh)
 
-            candidates = select_candidates(rows)
+            candidates = select_candidates(rows, context=context)
 
             log(
                 "UNIVERSE_READY",
@@ -1027,42 +1202,53 @@ with lock_path.open("a") as lock:
 
                     continue
 
-                if summary.get("stateCode") != "A":
+                quote_reason = None
 
-                    skipped.append({
-                        "isin": isin,
-                        "reason": "STATE_NOT_A"
-                    })
+                if summary.get('stateCode') != 'A':
 
-                    continue
+                    quote_reason = "STATE_NOT_A"
 
-                if (
-                    (summary.get("bestBuyPrice") or 0) <= 0
-                    or
-                    (summary.get("bestSellPrice") or 0) <= 0
-                ):
+                elif (summary.get('bestBuyPrice') or 0) <= 0 or (summary.get('bestSellPrice') or 0) <= 0:
 
-                    skipped.append({
-                        "isin": isin,
-                        "reason": "NO_TWO_SIDED_QUOTE"
-                    })
+                    quote_reason = "NO_TWO_SIDED_QUOTE"
 
-                    continue
+                if quote_reason:
+
+                    print(
+                        "STANDARD_QUOTE_GATE:",
+                        isin,
+                        quote_reason,
+                        "HISTORY_READY",
+                        isin in history_ready,
+                        file=coverage_sys.stderr,
+                        flush=True
+                    )
+
+                    if (
+                        isin in history_ready
+                        or history_only_attempts
+                        >= HISTORY_ONLY_LIMIT
+                    ):
+
+                        skipped.append({
+                            "isin": isin,
+                            "reason": quote_reason
+                        })
+
+                        continue
+
+                    history_only_attempts += 1
 
                 try:
 
-                    chart = request_data(
+                    chart = incremental_chart(
+                        request_data,
                         context,
-                        "GET",
-                        "charts/history",
-                        params={
-                            "symbol": isin,
-                            "resolution": "D",
-                            "from": str(start),
-                            "to": str(end),
-                            "adjusted": "true",
-                            "countback": "520"
-                        }
+                        isin,
+                        start,
+                        end,
+                        str(summary.get("lastTradedDate", ""))[:10],
+                        RUN_ID
                     )
 
                     validation = validate_chart(chart)
@@ -1083,6 +1269,27 @@ with lock_path.open("a") as lock:
                         raise ValueError(
                             "INSUFFICIENT_HISTORY"
                         )
+
+                    if quote_reason:
+
+                        history_ready.add(isin)
+
+                        print(
+                            "HISTORY_ONLY_SAVED:",
+                            isin,
+                            quote_reason,
+                            "CANDLES",
+                            len(chart["c"]),
+                            file=coverage_sys.stderr,
+                            flush=True
+                        )
+
+                        skipped.append({
+                            "isin": isin,
+                            "reason": quote_reason
+                        })
+
+                        continue
 
                     trade_date = str(
                         summary.get("lastTradedDate", "")
@@ -1115,13 +1322,11 @@ with lock_path.open("a") as lock:
                             "PRICE_DATE_MISMATCH"
                         )
 
-                    stats = request_data(
+                    stats = cached_financial(
+                        request_data,
                         context,
-                        "GET",
-                        "Rlc/FinancialStats",
-                        params={
-                            "symbolIsin": isin
-                        }
+                        isin,
+                        RUN_ID
                     )
 
                     if stats.get("isSuccess") is not True:
@@ -1210,6 +1415,21 @@ with lock_path.open("a") as lock:
                         stats
                     )
 
+                    item["quote_metrics"] = quote_metrics(
+                        summary,
+                        technical
+                    )
+
+                    item["nav"] = collect_nav(
+                        request_data,
+                        context,
+                        observed_headers,
+                        isin,
+                        group,
+                        summary,
+                        RUN_ID
+                    )
+
                     analyzed.append(item)
 
                     log(
@@ -1247,15 +1467,42 @@ with lock_path.open("a") as lock:
                     ZeroDivisionError
                 ) as exc:
 
+                    # MARKET_VALIDATION_DIAGNOSTICS_V5
+
+                    validation_reason = type(exc).__name__
+
+                    if isinstance(exc, ValueError):
+
+                        candidate_reason = str(exc)
+
+                        if (
+                            candidate_reason
+                            and len(candidate_reason) <= 100
+                            and all(
+                                ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+                                for ch in candidate_reason
+                            )
+                        ):
+
+                            validation_reason = candidate_reason
+
+                    print(
+                        "STANDARD_VALIDATION_SKIP:",
+                        isin,
+                        validation_reason,
+                        file=coverage_sys.stderr,
+                        flush=True
+                    )
+
                     skipped.append({
                         "isin": isin,
-                        "reason": type(exc).__name__
+                        "reason": validation_reason
                     })
 
                     log(
                         "SYMBOL_SKIPPED",
                         symbol=symbol,
-                        reason=type(exc).__name__
+                        reason=validation_reason
                     )
 
         finally:
@@ -1333,6 +1580,8 @@ with lock_path.open("a") as lock:
         ],
         "backtested": False
     }
+
+    enrich_rankings(result)
 
     save("scan-result.json", result)
 
