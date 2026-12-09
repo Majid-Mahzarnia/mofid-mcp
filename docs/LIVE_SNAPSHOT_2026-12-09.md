@@ -19,3 +19,16 @@ ChatGPT → authenticated private tunnel → loopback MCP (FastMCP) → Unix bro
 ## Scope
 
 Documentation and repository synchronization only. No competing MCP integration, new ranking strategy, V2, deployment, package installation, database change or production restart. Future upgrades require explicit operator request.
+
+## Follow-up verification (operator-run, 2026-12-09)
+
+Tested commit: `dc4da8f82ae543343888b35423f8745bc5ba69b7`. Report: 251 PASS, 0 FAIL, 11 REVIEW (conditional pass; counts are checks, not a measure of system completeness).
+
+- All 53 live source hashes match the source manifest; all published hashes and mirror comparisons passed. 34 exact files, 16 equal Python ASTs, 2 equal ASTs after IPv4 literal masking, 1 shell whitespace-only difference. Live syntax passed for all 53 files. Masking confirms structural equivalence, not actual deployment address correctness.
+- All 16 MCP tool names, argument signatures and return annotations match across live source, canonical snapshot and install mirror.
+- All 53 non-internal SQLite schema objects match the in-memory reconstruction of the published schema under whitespace normalization. No account data exported.
+- All eight systemd examples exist; effective unit/drop-in equivalence remains unverified. Four long-running services active; both timers active/waiting; scanner and refresh oneshots reported Result=success at this check. Earlier scanner failure cause is not established.
+- Local HTTP listener returned 406, confirming an HTTP response, not an MCP protocol handshake. Browser Unix socket exists. Remote session and clean-host recovery not tested by this script. An earlier connector probe returned Session terminated.
+- Remaining REVIEW items: shell whitespace semantics (1), effective systemd configurations (8), clean-host recovery (1), remote MCP session (1).
+
+No production files, database contents or services changed. No deployment or upgrade authorized.
