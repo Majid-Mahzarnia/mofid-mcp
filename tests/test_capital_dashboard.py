@@ -64,7 +64,7 @@ def main():
             shot('capital-overview-en.png',True)
             for view_name in ('capital_safety','capital_established','capital_emerging','capital_liquidity','capital_validation'):
                 page.locator('nav button[data-view='+view_name+']').click()
-                page.locator('#content').get_by_text('NO_TRADE',exact=True).wait_for()
+                page.locator('#content').get_by_text('NO_TRADE',exact=True).first.wait_for()
                 page.wait_for_function("document.getElementById('content').getAttribute('aria-busy')==='false'")
                 shot(view_name+'.png',True)
             page.locator('nav button[data-view=overview]').click()
