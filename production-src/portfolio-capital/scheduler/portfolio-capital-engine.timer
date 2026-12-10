@@ -1,0 +1,11 @@
+[Unit]
+Description=Run independent ATLAS capital research after completed cycles
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=portfolio-capital-engine.service
+
+[Install]
+WantedBy=timers.target
