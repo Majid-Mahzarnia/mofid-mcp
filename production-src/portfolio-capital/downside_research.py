@@ -13,13 +13,26 @@ import sqlite3
 import statistics as st
 import engine as e
 
-VERSION="0.1.1-downside-research"
+VERSION="0.1.2-downside-research"
 HORIZONS=(5,10,15,20,22)
 MIN_SAMPLE=30
 MIN_TAIL=10
 MAX_UNIVERSE=10000
 MAX_REPORT_BYTES=96*1024*1024
-EVENTS=("terminal_positive","terminal_no_loss","terminal_above_10","terminal_loss_gt_1","path_loss_gt_1","intrabar_above_10","gap_loss_gt_1","target_without_observed_path_loss_gt_1")
+EVENTS=("terminal_positive","terminal_no_loss","terminal_above_10","terminal_loss_gt_1","path_loss_gt_1","intrabar_above_10","gap_loss_gt_1","target_without_observed_path_loss_gt_1",
+        "raw_terminal_loss_gt_1","raw_path_loss_gt_1","entry_gap_loss_gt_1","holding_gap_loss_gt_1",
+        "net_target_with_raw_path_loss_at_most_1","terminal_above_10_with_raw_path_loss_at_most_1")
+def cost_geometry(cost):
+    buy,sell,slip=cost
+    require(all(e.finite(x) and 0<=x<1 for x in cost),"INVALID_COST")
+    flat=e.net_return(100,100,cost)
+    return {"flat_price_net_percent":rnd(flat),
+        "price_change_for_break_even_percent":rnd(e.target_math(100,cost,0)-100),
+        "price_change_for_net_loss_1_percent":rnd(e.target_math(100,cost,-1)-100),
+        "price_change_for_net_profit_10_percent":rnd(e.target_math(100,cost,10)-100),
+        "immediate_net_loss_limit_1_feasible":flat>=-1,
+        "entire_path_net_loss_limit_status":"INFEASIBLE_UNDER_ASSUMED_IMMEDIATE_LIQUIDATION_COST" if flat<-1 else "NOT_ESTABLISHED",
+        "verified_actual_fees":False,"guaranteed_loss_cap":False}
 def require(ok,reason):
     if not ok:raise ValueError(reason)
 def rnd(x):return None if x is None else round(x,6)
@@ -37,15 +50,24 @@ def observe(lookup,signal,path,cost):
     mae=min(e.net_return(entry,x[3],cost) for x in bars)
     mfe=max(e.net_return(entry,x[2],cost) for x in bars)
     gaps=[100*(x[1]/p[4]-1) for p,x in zip([prior]+bars[:-1],bars)]
-    gap=min(gaps)
-    require(all(e.finite(x) for x in (terminal,mae,mfe,gap)),"NONFINITE_PROXY")
+    gap=min(gaps);entry_gap=gaps[0];holding_gap=min(gaps[1:]) if len(gaps)>1 else None
+    raw_terminal=100*(bars[-1][4]/entry-1)
+    raw_mae=100*(min(x[3] for x in bars)/entry-1)
+    raw_mfe=100*(max(x[2] for x in bars)/entry-1)
+    require(all(e.finite(x) for x in (terminal,mae,mfe,gap,raw_terminal,raw_mae,raw_mfe)),"NONFINITE_PROXY")
     return {"terminal":terminal,"mae":mae,"mfe":mfe,"gap":gap,
+        "raw_terminal":raw_terminal,"raw_mae":raw_mae,"raw_mfe":raw_mfe,
+        "entry_gap":entry_gap,"holding_gap":holding_gap,
         "terminal_positive":terminal>0,"terminal_no_loss":terminal>=0,
         "terminal_above_10":terminal>10,"terminal_loss_gt_1":terminal<-1,
         "path_loss_gt_1":mae<-1,"intrabar_above_10":mfe>10,
         "gap_loss_gt_1":gap<-1,
         # Entire path, not assumed intrabar ordering or executable profit.
-        "target_without_observed_path_loss_gt_1":mfe>10 and mae>=-1},None
+        "target_without_observed_path_loss_gt_1":mfe>10 and mae>=-1,
+        "raw_terminal_loss_gt_1":raw_terminal<-1,"raw_path_loss_gt_1":raw_mae<-1,
+        "entry_gap_loss_gt_1":entry_gap<-1,"holding_gap_loss_gt_1":holding_gap is not None and holding_gap<-1,
+        "net_target_with_raw_path_loss_at_most_1":mfe>10 and raw_mae>=-1,
+        "terminal_above_10_with_raw_path_loss_at_most_1":terminal>10 and raw_mae>=-1},None
 def summary(lookup,blocks,cost):
     resolved=[];reasons=Counter()
     for signal,path in blocks:
@@ -70,6 +92,11 @@ def summary(lookup,blocks,cost):
         "worst_mae_percent":rnd(min(x["mae"] for x in resolved)) if xs else None,
         "best_mfe_percent":rnd(max(x["mfe"] for x in resolved)) if xs else None,
         "worst_adjusted_open_gap_percent":rnd(min(x["gap"] for x in resolved)) if xs else None,
+        "worst_raw_terminal_percent":rnd(min(x["raw_terminal"] for x in resolved)) if xs else None,
+        "worst_raw_mae_percent":rnd(min(x["raw_mae"] for x in resolved)) if xs else None,
+        "best_raw_mfe_percent":rnd(max(x["raw_mfe"] for x in resolved)) if xs else None,
+        "worst_pre_entry_gap_percent":rnd(min(x["entry_gap"] for x in resolved)) if xs else None,
+        "worst_holding_gap_percent":rnd(min((x["holding_gap"] for x in resolved if x["holding_gap"] is not None),default=None)),
         "tail_observations":len(tail),"var95_loss_percent":rnd(-tail[-1]) if tail_ready else None,
         "es95_loss_percent":rnd(-st.fmean(tail)) if tail_ready else None,"execution_verified":False}
 def phase_envelope(grids,event):
@@ -160,6 +187,25 @@ def run(path,now):
             "symbols_with_any_resolved_grid":sum(any(g["resolved"] for g in x["grids"]) for x in entries),
             "forecast_status":"UNKNOWN"}
     require(evidence["5"]["symbols_with_any_resolved_grid"]>0,"NO_RESOLVED_FIVE_BAR_PATH")
+    geometry={k:cost_geometry(v) for k,v in e.COSTS.items()}
+    cost_path_audit={}
+    for name,g in geometry.items():
+        by_horizon={}
+        for h in HORIZONS:
+            phase_counts={}
+            for pi,phase in enumerate(phases(h)):
+                grids=[r["horizons"][str(h)][name]["grids"][pi] for r in result.values() if "horizons" in r]
+                counts={k:sum(x["events"][k]["count"] for x in grids) for k in EVENTS}
+                resolved=sum(x["resolved"] for x in grids)
+                scheduled=sum(x["scheduled"] for x in grids)
+                require(not any(v>resolved for v in counts.values()),"EVENT_COUNT_MISMATCH")
+                if not g["immediate_net_loss_limit_1_feasible"]:
+                    require(counts["path_loss_gt_1"]==resolved and counts["target_without_observed_path_loss_gt_1"]==0,"COST_FLOOR_INVARIANT")
+                phase_counts[str(phase)]={"scheduled_symbol_windows":scheduled,
+                    "resolved_symbol_windows":resolved,"unresolved_symbol_windows":scheduled-resolved,
+                    "event_counts":counts}
+            by_horizon[str(h)]=phase_counts
+        cost_path_audit[name]=by_horizon
     return {"schema_version":"capital.downside-research.1","model_version":VERSION,"generated_at":now.isoformat(),
         "status":"RESEARCH_ONLY","decision":"NO_TRADE","ranking_eligible":False,"trade_actions_available":False,
         "forecast_status":"UNKNOWN","forecast_calibrated":False,"calendar_verified":False,
@@ -172,12 +218,15 @@ def run(path,now):
         "symbols_with_completed_bars":sum(bool(rows) for rows in valid.values()),
         "completed_valid_bars":sum(len(rows) for rows in valid.values()),
         "immediate_flat_price_round_trip_percent":{k:rnd(e.net_return(100,100,v)) for k,v in e.COSTS.items()},
+        "cost_geometry":geometry,"cost_path_audit":cost_path_audit,
+        "cost_path_audit_note":"Counts are symbol-window observations within each phase; neither independent samples nor forecasts.",
         "path_loss_metric_note":"Entry-bar low cannot exceed its open; assumed immediate round-trip cost alone may breach 1%. This is hypothetical liquidation loss, not realized loss.",
         "technical_features_available":sum(r.get("technical_features") is not None for r in result.values()),
         "horizon_evidence":evidence,"cost_scenarios":e.COSTS,"symbols":result,
         "limitations":["Phase grids overlap and are never pooled; envelopes are sensitivity ranges, not confidence intervals.",
             "All paths use adjusted OHLC and hypothetical next observed open entry, not actual execution.",
-            "Gap includes signal-to-entry and subsequent observed adjusted openings; not an actual stop-fill simulation.",
+            "Pre-entry and holding gaps are separate adjusted-price proxies; neither verifies a stop fill.",
+            "Raw price loss at most 1% is not net loss at most 1%; target touch does not establish a realizable exit.",
             "Path drawdown relative to entry includes costs; no trailing-stop or intrabar order inferred.",
             "Current-universe history, observed-date calendar, fees, corporate actions and liquidity are not independently validated.",
             "A six-month sample cannot establish monthly profit probability or guarantee preservation of capital."]}

@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 import sqlite3
+from contextlib import closing
 import tempfile
 import datetime as dt
 import unittest
@@ -39,7 +40,7 @@ class Tests(unittest.TestCase):
         self.assertIsNone(x)
         self.assertEqual(reason,"PATH_MISSING_OR_ZERO_VOLUME")
     def market_fixture(self,path,stamps):
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.executescript("CREATE TABLE market_universe(isin TEXT,symbol TEXT,asset_group TEXT); CREATE TABLE daily_candles(isin TEXT,candle_time,open REAL,high REAL,low REAL,close REAL,volume REAL,adjusted INTEGER);")
             db.execute("INSERT INTO market_universe VALUES('IRO1FOLD0001','TEST','EQUITY')")
             db.executemany("INSERT INTO daily_candles VALUES('IRO1FOLD0001',?,100,115,95,110,1,1)",[(x,) for x in stamps])
@@ -65,4 +66,29 @@ class Tests(unittest.TestCase):
     def test_cost_floor_cannot_be_confused_with_realized_loss(self):
         for cost in d.e.COSTS.values():
             self.assertLess(d.e.net_return(100,100,cost),-1)
+    def test_raw_and_net_loss_are_distinct(self):
+        rows={"0":("0",105,105,105,105,1),"1":("1",100,120,100,120,1)}
+        x,reason=d.observe(rows,"0",["1"],d.e.COSTS["BASE_COST"])
+        self.assertIsNone(reason)
+        self.assertTrue(x["terminal_above_10"])
+        self.assertTrue(x["path_loss_gt_1"])
+        self.assertFalse(x["raw_path_loss_gt_1"])
+        self.assertTrue(x["entry_gap_loss_gt_1"])
+        self.assertFalse(x["holding_gap_loss_gt_1"])
+        self.assertTrue(x["net_target_with_raw_path_loss_at_most_1"])
+        self.assertFalse(x["target_without_observed_path_loss_gt_1"])
+    def test_cost_geometry_inverts_net_return(self):
+        for cost in d.e.COSTS.values():
+            g=d.cost_geometry(cost)
+            self.assertFalse(g["immediate_net_loss_limit_1_feasible"])
+            self.assertFalse(g["verified_actual_fees"])
+            for key,expected in (("price_change_for_break_even_percent",0),("price_change_for_net_loss_1_percent",-1),("price_change_for_net_profit_10_percent",10)):
+                self.assertAlmostEqual(d.e.net_return(100,100+g[key],cost),expected,places=5)
+        self.assertTrue(d.cost_geometry((0,0,0))["immediate_net_loss_limit_1_feasible"])
+    def test_holding_gap_separate_from_pre_entry(self):
+        rows={"0":("0",100,100,100,100,1),"1":("1",100,110,100,110,1),"2":("2",100,105,98,105,1)}
+        x,_=d.observe(rows,"0",["1","2"],(0,0,0))
+        self.assertFalse(x["entry_gap_loss_gt_1"])
+        self.assertTrue(x["holding_gap_loss_gt_1"])
+        self.assertAlmostEqual(x["holding_gap"],100*(100/110-1))
 if __name__=="__main__":unittest.main()
