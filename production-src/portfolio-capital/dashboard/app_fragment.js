@@ -1,0 +1,62 @@
+// Capital research overlay. No order action or estimated buy probability.
+const capitalPathLabels={ESTABLISHED_RESEARCH:['فرصت‌های باسابقه','Established research'],EMERGING_RESEARCH:['فرصت‌های نوظهور','Emerging research'],CURRENT_HISTORY_REVIEW:['بررسی سابقه جاری','Current history review'],DATA_REVIEW:['بررسی کیفیت داده','Data review']};
+const capitalIdentityLabels={PRIMARY_EQUITY_CANDIDATE:['سهام اصلی احتمالی','Inferred primary equity'],FUND_RESEARCH:['صندوق‌ها','Funds'],EQUITY_IDENTITY_REVIEW:['سهام نیازمند بررسی هویت','Equity identity review'],OTHER_ASSET_IDENTITY_REVIEW:['سایر ابزارهای نیازمند بررسی','Other asset identity review']};
+function capLabel(map,key){return map[key]?t(...map[key]):key}
+function capNotice(p,d){
+ let r=add(p,'div',undefined,'actions');tag(r,'NO_TRADE','amber');tag(r,'RESEARCH_ONLY');tag(r,'UNKNOWN');
+ add(p,'p',t('هیچ خریدی تأیید نشده است. بازده تاریخی احتمال سود آینده نیست.','No purchase is validated. Historical return is not a forecast.'),'muted');
+ if(d.status==='RESEARCH_ONLY')add(p,'p',t('تاریخ داده: ','Source date: ')+d.source_date+' · '+d.generated_at,'muted');
+}
+function capColumns(){return [[t('نماد','Symbol'),symbolLink],[t('۵ مشاهده','5 observed returns'),r=>r.return_5,'pct'],[t('۲۰ مشاهده','20 observed returns'),r=>r.return_20,'pct'],[t('روزهای مثبت ۳ ماه','3m positive days'),r=>r.positive_3m,'pct'],[t('تعداد کندل','Observed bars'),r=>r.observed_bars,'num'],[t('افت تاریخی','Historical drawdown'),r=>r.drawdown_percent,'pct'],[t('ارزش معاملات ریال','Trade value IRR'),r=>r.trade_value_irr,'num']]}
+function capTable(p,rows){table(p,rows,capColumns())}
+function capTop(root,d){
+ root.replaceChildren();
+ let p=panel(root,t('برجسته‌ترین مشاهدات پژوهشی بازار','Leading research observations'),t('مرتب‌سازی بازده مثبت ۵ مشاهده اخیر؛ نه رتبه خرید','Positive 5-observation historical return; not a buy ranking')).c;
+ capNotice(p,d);
+ if(d.status!=='RESEARCH_ONLY'){empty(p,t('گزارش تازه پژوهش موجود نیست','Fresh research report unavailable')+' · '+d.status);return}
+ let g=add(p,'div',undefined,'atlas-grid');
+ for(let [path,identity] of [['ESTABLISHED_RESEARCH','PRIMARY_EQUITY_CANDIDATE'],['EMERGING_RESEARCH','PRIMARY_EQUITY_CANDIDATE'],['ESTABLISHED_RESEARCH','FUND_RESEARCH'],['EMERGING_RESEARCH','FUND_RESEARCH']]){
+  let x=panel(g,capLabel(capitalPathLabels,path)+' · '+capLabel(capitalIdentityLabels,identity),t('حداکثر ۵ نماد · داده جاری بدون شکاف مشاهده‌شده','Up to 5 · current, no observed gaps'),6);
+  table(x.c,d.top?.[path]?.[identity]||[],[[t('نماد','Symbol'),symbolLink],[t('بازده ۵ مشاهده','5-observation return'),r=>r.return_5,'pct'],[t('کندل','Bars'),r=>r.observed_bars,'num']]);
+ }
+ button(p,t('همه فرصت‌های پژوهشی','All research opportunities'),()=>navigate('capital_emerging'));
+}
+let capitalBusy=false;
+async function pollCapital(){let slot=document.querySelector('[data-capital-top]');if(!slot||capitalBusy)return;capitalBusy=true;try{let d=await api('capital-dashboard');if(slot.isConnected)capTop(slot,d)}catch(e){if(slot.isConnected)capTop(slot,{status:'UNAVAILABLE'})}finally{capitalBusy=false}}
+function capExplore(root,d,path){
+ const section=panel(root,capLabel(capitalPathLabels,path),t('تمام نمادهای این مسیر؛ بدون مجوز خرید','All instruments in this path; no purchase authorization')).c;
+ const controls=add(section,'div',undefined,'chart-toolbar');
+ const id=add(controls,'select');for(let k of ['ALL',...Object.keys(capitalIdentityLabels)]){let o=add(id,'option',k==='ALL'?t('همه انواع دارایی','All assets'):capLabel(capitalIdentityLabels,k));o.value=k}
+ const sort=add(controls,'select');for(let [k,l] of [['isin',t('شناسه نماد','ISIN')],['return_5',t('بازده ۵ مشاهده','5-observation return')],['observed_bars',t('تعداد کندل','Observed bars')],['trade_value_irr',t('ارزش معاملات','Trade value')]]){let o=add(sort,'option',l);o.value=k}
+ sort.value='return_5';let q=add(controls,'input');q.placeholder=t('جستجوی نماد','Find symbol');let area=add(section,'div'),offset=0;
+ function draw(){area.replaceChildren();let rows=d.rows.filter(r=>r.path===path&&(id.value==='ALL'||r.identity===id.value)&&((r.symbol||'')+' '+r.isin).includes(q.value));let k=sort.value;rows.sort((a,b)=>k==='isin'?a.isin.localeCompare(b.isin):num(a[k])&&num(b[k])?b[k]-a[k]||a.isin.localeCompare(b.isin):num(a[k])?-1:num(b[k])?1:a.isin.localeCompare(b.isin));add(area,'p',fmt(rows.length)+' '+t('نماد؛ مقادیر ناموجود در انتها','symbols; unavailable values last'),'muted');capTable(area,rows.slice(offset,offset+50));let nav=add(area,'div',undefined,'actions');if(offset>0)button(nav,t('قبلی','Previous'),()=>{offset-=50;draw()});if(offset+50<rows.length)button(nav,t('بعدی','Next'),()=>{offset+=50;draw()});}
+ for(let el of [id,sort,q])el.oninput=()=>{offset=0;draw()};draw();
+}
+function capPage(root,d,v){
+ capNotice(root,d);button(root,t('به‌روزرسانی','Refresh'),()=>render());
+ if(d.status!=='RESEARCH_ONLY'){empty(root,t('داده پژوهشی تازه موجود نیست','Fresh research data unavailable'));return}
+ let g=add(root,'div',undefined,'atlas-grid');
+ if(v==='capital_established'||v==='capital_emerging'){capExplore(root,d,v==='capital_established'?'ESTABLISHED_RESEARCH':'EMERGING_RESEARCH');return}
+ if(v==='capital_safety'){
+  kpi(g,t('نمادهای بررسی شده','Screened symbols'),d.universe,d.source_date,'universe');
+  kpi(g,t('خرید تأیید شده','Validated purchases'),0,'NO_TRADE','quality');
+  kpi(g,t('احتمال سود ماهانه','Monthly profit probability'),'UNKNOWN',t('کالیبره نشده','Not calibrated'),'research');
+  kpi(g,t('وضعیت بازار','Market regime'),'UNKNOWN',t('شاخص رسمی تأیید نشده','Official benchmark unverified'),'market');
+  let p=panel(g,t('مسیرهای پژوهشی','Research paths'),t('شمارش واقعی، نه رتبه‌بندی خرید','Actual counts, not a buy ranking'),6);
+  for(let [k,n] of Object.entries(d.paths))coverage(p.c,capLabel(capitalPathLabels,k),n,d.universe);
+  let z=panel(g,t('کنترل‌های حفاظت سرمایه','Capital protection gates'),t('هیچ مجوز معاملاتی وجود ندارد','No trade approval'),6);
+  for(let s of [t('عدم تأیید اجرای سفارش','Executable fills unverified'),t('عدم کالیبراسیون احتمال','Probabilities uncalibrated'),t('Holdout مستقل تأیید نشده','Independent holdout unverified'),t('ریسک زیان سرمایه نامعلوم','Capital loss risk unknown')])add(z.c,'p',s);
+  capExplore(root,d,'DATA_REVIEW');return;
+ }
+ if(v==='capital_liquidity'){
+  let p=panel(g,t('کیفیت مشاهده نقدشوندگی','Liquidity observation quality'),t('Snapshot ذخیره شده، نه عمق سفارش','Stored snapshot, not order book depth'),12);
+  for(let [k,n] of Object.entries(d.liquidity))coverage(p.c,k,n,d.universe);
+  let x=panel(g,t('ارزش معاملات و ریسک ورود','Turnover and entry risk'),t('قیمت ورود و قابلیت اجرا هنوز UNKNOWN','Entry price and executable fills UNKNOWN'),12);
+  let rows=d.rows.filter(r=>r.liquidity_status==='OBSERVED_SNAPSHOT_ONLY').sort((a,b)=>(b.trade_value_irr??-1)-(a.trade_value_irr??-1));
+  add(x.c,'p',t('۵۰ مشاهده اول بر اساس ارزش معاملات؛ نه بهترین خرید','First 50 observations by turnover; not best buys'),'muted');capTable(x.c,rows.slice(0,50));return;
+ }
+ let p=panel(g,t('اعتبارسنجی میان‌نمادی','Cross-sectional validation'),t('نمونه‌های مشترک زمانی مستقل از تعداد نمادها نیستند','Common time blocks are not independent securities'),12);
+ table(p.c,Object.entries(d.validation).map(([h,x])=>({h,...x})),[[t('افق','Horizon'),r=>r.h],[t('بلوک زمانی','Time blocks'),r=>r.time_blocks],[t('دارای نتیجه','Resolved'),r=>r.resolved_rows],[t('حل نشده','Unresolved'),r=>r.unresolved_rows],[t('پیش‌بینی','Forecast'),r=>r.forecast]]);
+ for(let [h,x] of Object.entries(d.validation))coverage(p.c,h+' '+t('مشاهده','observations'),x.resolved_rows,x.resolved_rows+x.unresolved_rows);
+ add(p.c,'p',t('حتی تعداد زیاد نمونه‌های میان‌نمادی جایگزین آزمون مستقل نیست.','Many cross-sectional rows do not replace independent validation.'),'muted');
+}
