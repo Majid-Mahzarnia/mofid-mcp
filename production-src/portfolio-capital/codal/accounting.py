@@ -112,7 +112,7 @@ def equation(name,values,lhs,rhs):
     return {"name":name,"status":"PASS" if lhs==rhs else "FAIL","lhs":lhs,"rhs":rhs,"difference":lhs-rhs}
 def ratios(facts,checks,industry):
     # Only output descriptive arithmetic when required core identities pass.
-    if any(c["status"]!="PASS" for c in checks if c["name"] in ("balance_current","balance_prior","gross_current","gross_prior","net_current","net_prior")):
+    if any(c["status"]!="PASS" for c in checks if not c["name"].startswith("cash_")):
         return {},["CORE_ACCOUNTING_IDENTITY_FAILED"]
     result={};missing=[]
     def v(k,p="current"):
@@ -137,7 +137,8 @@ def ratios(facts,checks,industry):
         ratio("customer_deposits_assets_pct",v("customer_deposits"),a)
         if v("government_loans") is not None and v("nongovernment_loans") is not None:
             ratio("reported_loans_and_claims_customer_deposits_pct",v("government_loans")+v("nongovernment_loans"),v("customer_deposits"))
-        ratio("deposit_interest_expense_loan_income_pct",-v("deposit_interest_expense"),v("loan_income"))
+        expense=v("deposit_interest_expense")
+        ratio("deposit_interest_expense_loan_income_pct",-expense if expense is not None and expense<=0 else None,v("loan_income"))
         missing.extend(["regulatory_capital_adequacy","nonperforming_loan_ratio","net_interest_margin"])
     else:
         ratio("gross_margin_pct",v("gross_profit"),v("revenue"))
@@ -146,7 +147,8 @@ def ratios(facts,checks,industry):
         if v("current_assets") is not None and v("current_liabilities") is not None:
             result["working_capital_million_irr"]=str(v("current_assets")-v("current_liabilities"))
     # Net CFO (not gross cash from operations), only if cash reconciliation is complete.
-    if all(c["status"]=="PASS" for c in checks if c["name"] in ("cash_reconcile","cash_open_cross","cash_close_cross")):
+    cash_checks=[c for c in checks if c["name"] in ("cash_reconcile","cash_open_cross","cash_close_cross")]
+    if len(cash_checks)==3 and all(c["status"]=="PASS" for c in cash_checks):
         ratio("operating_cash_flow_net_profit_ratio",v("operating_cash_flow"),p,1)
         if industry!="BANK" and v("operating_cash_flow") is not None and v("ppe_cash_purchase") is not None and v("ppe_cash_purchase")<=0:
             result["cfo_less_ppe_purchase_million_irr"]=str(v("operating_cash_flow")+v("ppe_cash_purchase"))
@@ -245,6 +247,9 @@ def run(preflight,multi,statement,out):
         c=orig[0]["candidate"]
         require(c["scope"]==scope and c["fiscal_end"]=="2026-09-22" and label(c["company_name"])==label(issuer),"ORIGINAL_IDENTITY")
         require(len(group)==3 and {x["kind"] for x in group}=={"INCOME","BALANCE","CASH_FLOW"},"GROUP_INCOMPLETE")
+        published=dt.datetime.fromisoformat(c["published_at"])
+        now=dt.datetime.now(dt.timezone.utc)
+        require(published.tzinfo is not None and published<=now and published.astimezone(s.TEHRAN).date()>=s.cutoff(now),"PUBLICATION_OUTSIDE_SCOPE")
         try:r=analyze_issuer(symbol,group,c["published_at"])
         except d.Stop as ex:r={"symbol":symbol,"tracing_no":trace,"status":"REJECTED","reason":str(ex),"ranking_eligible":False}
         report["issuers"].append(r)
