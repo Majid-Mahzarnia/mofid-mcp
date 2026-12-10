@@ -12,6 +12,7 @@ on:
       - 'tests/test_capital_codal_market_map.py'
       - 'tests/test_capital_codal_incremental.py'
       - 'tests/test_capital_codal_worker.py'
+      - 'tests/test_capital_codal_scheduler.py'
       - '.github/workflows/capital-codal.yml'
   workflow_dispatch:
 permissions:
@@ -35,6 +36,8 @@ jobs:
           bash -n production-src/portfolio-capital/codal/market-map-live.sh
           bash -n production-src/portfolio-capital/codal/incremental-live.sh
           bash -n production-src/portfolio-capital/codal/worker-live.sh
+          bash -n production-src/portfolio-capital/codal/scheduler-live.sh
+          systemd-analyze verify production-src/portfolio-capital/codal/scheduler/portfolio-codal-collector.service production-src/portfolio-capital/codal/scheduler/portfolio-codal-collector.timer
           python3 -m py_compile production-src/portfolio-capital/codal/*.py
       - name: Test bounded discovery and fail-closed behavior with synthetic data
         run: |
@@ -46,3 +49,4 @@ jobs:
           python3 tests/test_capital_codal_market_map.py -v
           python3 tests/test_capital_codal_incremental.py -v
           python3 tests/test_capital_codal_worker.py -v
+          python3 tests/test_capital_codal_scheduler.py -v
