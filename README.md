@@ -1,5 +1,15 @@
 # Mofid MCP — Portfolio Monitor
 
+## نصب یکپارچه Atlas (رابط وب + هسته + MCP)
+
+نسخه جدید رابط گرافیکی، نمودارها و نصب یکپارچه روی همان شاخه main است. Installer بین نصب تازه و ارتقای Control Center فعال تشخیص می‌دهد. نصب کامل از صفر هنوز روی VM تازه تأیید نشده است. ثبت Tunnel خارجی و ورود مفید نیازمند مجوز و اطلاعات حساب هستند. [راهنمای Atlas](control-center/README.md).
+
+```bash
+sudo apt-get update && sudo apt-get install -y curl ca-certificates
+curl -fL --retry 3 https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/384b12d2e160d27d13bae83f22a5ca0df8d55d79/control-center/one-click-install.sh -o portfolio-atlas.sh
+echo "501e70f1a7a33bd7187b2049369345bc91d7bdbad705609e221287296ac2b667  portfolio-atlas.sh" | sha256sum -c - && sudo bash portfolio-atlas.sh
+```
+
 ## نصب خودکار از صفر
 
 ```bash
