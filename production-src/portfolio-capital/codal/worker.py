@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import shutil
 import stat
 import discovery as d
 import statements as s
@@ -20,6 +21,8 @@ import market_map as m
 
 VERSION="0.1.0-worker"
 MAX_REQUESTS=6
+SCHEDULED_DB_BYTES=128*1024*1024
+SCHEDULED_MAX_RUNS=600
 def require(ok,reason):
     if not ok:raise d.Stop(reason)
 def open_db(path,queue,map_hash,now,scheduled=False):
@@ -38,7 +41,7 @@ CREATE TABLE sightings(run_id INTEGER,seq INTEGER,isin TEXT,trace TEXT,source_sh
             db.executemany("INSERT INTO queue(isin,symbol,catalog_id,issuer,priority,status) VALUES(?,?,?,?,?,?)",[(q["isin"],q["symbol"],q["catalog_id_source"],q["issuer"],q["priority"],"PENDING") for q in queue])
         return db
     st=path.lstat()
-    require(stat.S_ISREG(st.st_mode) and st.st_uid==os.geteuid() and not st.st_mode&0o077 and st.st_size<=32*1024*1024,"STATE_FILE_UNSAFE")
+    require(stat.S_ISREG(st.st_mode) and st.st_uid==os.geteuid() and not st.st_mode&0o077 and st.st_size<=(SCHEDULED_DB_BYTES if scheduled else 32*1024*1024),"STATE_FILE_UNSAFE")
     db=sqlite3.connect(path)
     db.execute("PRAGMA foreign_keys=ON")
     meta=dict(db.execute("SELECT key,value FROM meta"))
@@ -79,6 +82,12 @@ def run(map_path,out,isin,budget,client,now,scheduled=False):
         queue,map_hash=get_queue(map_path)
         db=open_db(out/"persistent-collection.sqlite3",queue,map_hash,now,scheduled=scheduled)
         try:
+            if scheduled:
+                require(shutil.disk_usage(out).free>=512*1024*1024,"DISK_RESERVE_REQUIRED")
+                size=db.execute("PRAGMA page_size").fetchone()[0]
+                require(db.execute("PRAGMA page_count").fetchone()[0]<=SCHEDULED_DB_BYTES//size,"DATABASE_BUDGET")
+                db.execute("PRAGMA max_page_count="+str(SCHEDULED_DB_BYTES//size))
+                require(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0]<SCHEDULED_MAX_RUNS,"RUN_BUDGET_REVIEW_REQUIRED")
             require(db.execute("PRAGMA quick_check").fetchall()==[("ok",)],"SQLITE_PRECHECK")
             # An interrupted in-flight attempt is not automatically repeated.
             interrupted=db.execute("SELECT id,isin FROM runs WHERE status='RUNNING'").fetchall()
@@ -171,6 +180,9 @@ def run(map_path,out,isin,budget,client,now,scheduled=False):
             for (raw,) in db.execute("SELECT record_json FROM versions WHERE isin=? AND status='STRICT_TITLE_AND_NAME_CANDIDATE' AND substr(publication_at,1,10)>=? ORDER BY publication_at DESC LIMIT 20",(isin,s.cutoff(now).isoformat())):
                 cands.append(json.loads(raw)["strict_candidate"])
             summary={"schema_version":"capital.codal.worker.1","version":VERSION,"run_id":rid,"symbol":symbol,"isin":isin,"status":status,"previous_status":previous,"requests":client.count,"new_versions":new_versions,"versions_before":before,"sqlite_counts":counts,"boundary":boundary,"head_recheck_pass":status in ("BOUNDARY_RECHECK_PASS","EMPTY_HEAD_RECHECK_PASS"),"stop_reason":reason,"decision":"NO_TRADE","ranking_eligible":False,"complete_six_month_coverage":False,"official_isin_mapping_verified":False,"restatement_chain_verified":False,"strict_candidates":cands,"queue_status_counts":dict(db.execute("SELECT status,COUNT(*) FROM queue GROUP BY status"))}
+            summary["scheduled_mode"]=scheduled
+            summary["active_cutoff"]=s.cutoff(now).isoformat()
+            summary["active_versions"]=db.execute("SELECT COUNT(*) FROM versions WHERE substr(publication_at,1,10)>=?",(s.cutoff(now).isoformat(),)).fetchone()[0]
             d.write_new(out/("worker-run-%06d.json"%rid),summary)
             print(json.dumps(summary,ensure_ascii=False))
             print("SQLITE_INTEGRITY: PASS",counts)
