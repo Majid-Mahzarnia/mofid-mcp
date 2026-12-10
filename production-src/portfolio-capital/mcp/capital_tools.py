@@ -80,6 +80,8 @@ def read_summary(path=SUMMARY,now=None,required_uid=0):
                 or r.get("actionable") is not False or r.get("forecast_status")!="UNKNOWN"):
                 return None,"INVALID_SYMBOL_RECORD"
             if r.get("symbol") is not None and not isinstance(r["symbol"],str):return None,"INVALID_SYMBOL_RECORD"
+            if r.get("liquidity_status") not in ("UNKNOWN","OBSERVED_SNAPSHOT_ONLY") or type(r.get("current")) is not bool:return None,"INVALID_SYMBOL_RECORD"
+            if not isinstance(r.get("warnings"),list) or any(not isinstance(w,str) for w in r["warnings"]):return None,"INVALID_SYMBOL_RECORD"
             for k in ("return_1","return_5","return_20","positive_3m","observations_3m","observed_bars","volume_ratio_20","drawdown_percent","trade_value_irr","missing_observed_market_dates"):
                 if r.get(k) is not None and not num(r[k]):return None,"INVALID_NUMERIC_FIELD"
             seen.add(r["isin"])
@@ -119,7 +121,7 @@ def observed_returns(r):
             "returns_percent":{"1":r.get("return_1"),"5":r.get("return_5"),"20":r.get("return_20")},
             "positive_3m_observed_percent":r.get("positive_3m"),
             "positive_3m_observations":r.get("observations_3m"),
-            "three_month_filter_confirmed":r.get("path")=="ESTABLISHED_RESEARCH",
+            "three_month_filter_confirmed":True if r.get("path")=="ESTABLISHED_RESEARCH" else None,
             "observed_bars":r.get("observed_bars"),"observed_missing_dates":r.get("missing_observed_market_dates"),
             "full_window_statistics_status":"NOT_EXPORTED_IN_DASHBOARD_SNAPSHOT",
             "is_forecast":False}
@@ -147,6 +149,16 @@ def validation_view(d):
         out[str(h)]={k:v.get(k) if num(v.get(k)) else None for k in ("time_blocks","resolved_rows","unresolved_rows")}
         out[str(h)]["forecast"]="UNKNOWN"
     return out
+
+def dashboard_top(d):
+    result={}
+    for path in PATHS[:2]:
+        result[path]={}
+        for identity in IDENTITIES[:2]:
+            rows=[r for r in d["rows"] if r["path"]==path and r["identity"]==identity and r["current"]
+                  and num(r.get("return_5")) and r["return_5"]>0 and r.get("missing_observed_market_dates")==0]
+            result[path][identity]=[row_view(r) for r in sorted(rows,key=lambda x:(-x["return_5"],x["isin"]))[:5]]
+    return result
 
 def opportunity_page(d,path,identity,limit,offset,sort_by):
     if (path not in ("ALL",*PATHS) or identity not in ("ALL",*IDENTITIES) or
@@ -204,6 +216,7 @@ def register_capital_tools(mcp,browser_request,audited,analyze_portfolio):
                 "identities":dict(Counter(r["identity"] for r in d["rows"])),
                 "liquidity":dict(Counter(r.get("liquidity_status") for r in d["rows"])),
                 "lifecycle":{k:d.get("lifecycle",{}).get(k) for k in ("status","change_count")},
+                "top":dashboard_top(d),"top_method":"POSITIVE_OBSERVED_5_BAR_RETURN_DESC_CURRENT_NO_OBSERVED_GAPS",
                 "scheduler_live_progress":"NOT_EXPORTED","official_market_regime":"UNKNOWN"}
 
     @mcp.tool(annotations=annotations)
