@@ -1,5 +1,5 @@
 [Unit]
-Description=ATLAS TSETMC initial candidate collection (bounded, crash-latched)
+Description=ATLAS TSETMC initial price and flow collection (shared budget, crash-latched)
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/var/lib/portfolio-capital-audit/tsetmc-collector-v1/state/bootstrap-enabled.json
@@ -10,9 +10,9 @@ Type=oneshot
 User=root
 Group=root
 UMask=0077
-ExecStart=/usr/bin/python3 -B /var/lib/portfolio-capital-audit/tsetmc-collector-v1/code/tsetmc_bootstrap.py
+ExecStart=/usr/bin/python3 -B /var/lib/portfolio-capital-audit/tsetmc-collector-v1/code/tsetmc_combined_bootstrap.py
 Restart=no
-TimeoutStartSec=210s
+TimeoutStartSec=240s
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
