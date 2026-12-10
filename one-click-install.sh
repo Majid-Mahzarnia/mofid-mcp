@@ -1,66 +1,19 @@
 #!/usr/bin/env bash
-
-clear
+clear || true
+(
 set -Eeuo pipefail
 umask 077
-
-REPO="https://github.com/Majid-Mahzarnia/mofid-mcp.git"
-TAG="v2.0.0-rc.2"
-DEST="/usr/local/src/mofid-mcp"
-
-die() {
-    echo "ERROR: $*" >&2
-    exit 1
-}
-
-if [ "$EUID" -ne 0 ]; then
-    exec sudo bash "$0" "$@"
-fi
-
+[[ $EUID -eq 0 ]] || { echo "Run using sudo bash"; exit 1; }
 source /etc/os-release
-
-[[ "$ID" == "ubuntu" ]] || die "Ubuntu required."
-[[ "$(ps -p 1 -o comm=)" == "systemd" ]] || die "systemd required."
-[[ -t 0 ]] || die "Interactive terminal required."
-
-for component in \
-    mofid-agent \
-    mofid-auth-web \
-    portfolio-mcp \
-    portfolio-cli \
-    portfolio-research \
-    portfolio-status
-do
-    [[ ! -e "/opt/$component" ]] || \
-        die "Existing installation detected."
-done
-
-[[ ! -e "$DEST" ]] || die "Destination already exists."
-
-echo "========== PORTFOLIO MONITOR =========="
-echo "VERSION: $TAG"
-echo "MODE: FRESH INSTALLATION"
-echo "TARGET: $DEST"
-
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y \
-    git curl ca-certificates
-
-install -d -m 755 /usr/local/src
-
-git clone \
-    --depth 1 \
-    --branch "$TAG" \
-    --single-branch \
-    "$REPO" "$DEST"
-
-cd "$DEST"
-
-[[ "$(cat VERSION)" == "${TAG#v}" ]] || \
-    die "Release version mismatch."
-
-bash -n install.sh
-
-echo "SOURCE_COMMIT: $(git rev-parse HEAD)"
-
-exec bash install.sh
+[[ $ID == ubuntu && $(ps -p 1 -o comm=) == systemd ]] || { echo "Dedicated Ubuntu systemd host required"; exit 1; }
+if ! command -v curl >/dev/null || [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
+ apt-get update
+ DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y curl ca-certificates
+fi
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+curl -fL --retry 3 "https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/384b12d2e160d27d13bae83f22a5ca0df8d55d79/control-center/one-click-install.sh" -o "$stage/atlas.sh"
+echo "501e70f1a7a33bd7187b2049369345bc91d7bdbad705609e221287296ac2b667  $stage/atlas.sh" | sha256sum -c -
+bash -n "$stage/atlas.sh"
+bash "$stage/atlas.sh" "$@"
+)
