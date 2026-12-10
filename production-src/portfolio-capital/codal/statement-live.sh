@@ -30,9 +30,15 @@ for name in ["codal-discovery.json"]+[f"response-{n:02d}.json" for n in range(1,
         data=f.read(16*1024*1024+1)
     assert len(data)<=16*1024*1024
     fd=os.open(dst/name,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o644)
-    with os.fdopen(fd,"wb") as f:f.write(data)
+    with os.fdopen(fd,"wb") as f:
+        os.fchmod(f.fileno(),0o644)
+        f.write(data)
 print("PUBLIC_DISCOVERY_INPUTS: PASS 7")
 PY
+for name in codal-discovery.json response-{01..06}.json; do
+ runuser -u nobody -- test -r "$RUN/source/$name"
+done
+echo "PUBLIC_DISCOVERY_READ_AS_NOBODY: PASS 7"
 echo "SOURCE_COMMIT: $(git -C "$ROOT" rev-parse HEAD)"
 echo "STATEMENT_PILOT_DIR: $RUN"
 echo "At most four HTML requests; no existing services, database or routing changes"
