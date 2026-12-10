@@ -1,0 +1,11 @@
+[Unit]
+Description=ATLAS Codal first-pass collection cadence
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+Unit=portfolio-codal-collector.service
+
+[Install]
+WantedBy=timers.target
