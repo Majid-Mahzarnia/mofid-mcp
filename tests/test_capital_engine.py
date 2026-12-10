@@ -81,13 +81,24 @@ class CapitalTests(unittest.TestCase):
             p=Path(tmp);db=p/"market.db"
             with sqlite3.connect(db) as c:
                 c.execute("CREATE TABLE market_universe(isin TEXT PRIMARY KEY,symbol TEXT,asset_group TEXT)")
-                c.executemany("INSERT INTO market_universe VALUES(?,?,?)",[("DEMO00000001","A","EQUITY"),("DEMO00000002","B","FUND"),("DEMO00000003","C","EQUITY")])
+                c.executemany("INSERT INTO market_universe VALUES(?,?,?)",[("DEMO00000001","A","EQUITY"),("DEMO00000002","B","FUND"),("DEMO00000003","C","EQUITY"),("DEMO00000004","NEW","EQUITY"),("DEMO00000005","ONE","EQUITY")])
                 c.execute("CREATE TABLE daily_candles(isin TEXT,candle_time INTEGER,adjusted INTEGER,open REAL,high REAL,low REAL,close REAL,volume REAL)")
                 c.executemany("INSERT INTO daily_candles VALUES(?,?,1,?,?,?,?,?)",[("DEMO00000001",*r) for r in raw_series(350)])
                 c.execute("INSERT INTO daily_candles VALUES(?,?,1,100,90,80,100,100)",("DEMO00000003",raw_series(2)[0][0]))
+                c.executemany("INSERT INTO daily_candles VALUES(?,?,1,?,?,?,?,?)",[("DEMO00000004",*r) for r in raw_series(7)])
+                c.executemany("INSERT INTO daily_candles VALUES(?,?,1,?,?,?,?,?)",[("DEMO00000005",*r) for r in raw_series(1)])
             before=db.read_bytes()
             r=capital.analyze(db,p/"missing.json",NOW)
-            self.assertEqual(r["data_quality"]["universe"],3)
+            self.assertEqual(r["data_quality"]["universe"],5)
+            self.assertEqual(r["history_scope"]["maximum_calendar_months"],6)
+            self.assertLess(r["symbols"]["DEMO00000001"]["valid_completed_bars"],200)
+            self.assertEqual(r["symbols"]["DEMO00000001"]["stored_candles_total"],350)
+            self.assertEqual(r["symbols"]["DEMO00000004"]["valid_completed_bars"],7)
+            self.assertEqual(r["symbols"]["DEMO00000004"]["opportunity_watch"]["status"],"NEW_OPPORTUNITY_WATCHLIST")
+            self.assertEqual(r["symbols"]["DEMO00000005"]["opportunity_watch"]["observed_returns"],0)
+            self.assertEqual(r["new_opportunity_watchlist"]["count"],2)
+            self.assertFalse(r["symbols"]["DEMO00000004"]["calendar_filter"]["passed"])
+            self.assertFalse(r["symbols"]["DEMO00000004"]["opportunity_watch"]["actionable"])
             self.assertEqual(r["decision"],"NO_TRADE")
             self.assertEqual(r["final_ranking"],[])
             self.assertEqual(r["symbols"]["DEMO00000002"]["decision"],"INSUFFICIENT_DATA")
@@ -98,6 +109,30 @@ class CapitalTests(unittest.TestCase):
             out=p/"capital-latest.json";capital.atomic_write(out,r)
             self.assertEqual(json.loads(out.read_text())["decision"],"NO_TRADE")
             self.assertEqual(out.stat().st_mode&0o777,0o600)
+
+    def test_shared_time_blocks_not_independent_rows(self):
+        rows=capital.validated_rows(raw_series(180),TODAY)
+        days=[x[0] for x in rows]
+        c=capital.cross
+        self.assertEqual(capital.months_before(dt.date(2024,8,31),6),dt.date(2024,2,29))
+        self.assertIsNone(c.group_key("EQUITY",1,"DEMO00000003"))
+        self.assertIsNone(c.group_key("EQUITY",None,"DEMO00000001"))
+        samples=c.collect(rows,days,22,capital.COSTS["HIGH_COST"],capital.features,capital.net_return)
+        self.assertGreater(len(samples),0)
+        self.assertTrue(all(x["status"]=="ADJUSTED_PRICE_PROXY" for x in samples))
+        members={str(i):samples for i in range(100)}
+        r=c.evaluate({22:{("EQUITY",1):members}},days)["horizons"]["22"]
+        g=r["groups"][0]
+        self.assertEqual(g["scheduled_rows"],100*len(samples))
+        self.assertEqual(g["distinct_market_time_blocks"],len(samples))
+        self.assertFalse(g["evidence_floor_met"])
+        self.assertFalse(r["fitted_model"])
+        self.assertEqual(r["forecast_status"],"UNKNOWN")
+        self.assertFalse(set(r["split"]["train"]) & set(r["split"]["final"]))
+        missing=c.collect(rows[1:60],days,22,capital.COSTS["HIGH_COST"],capital.features,capital.net_return)
+        self.assertTrue(all(x["status"]=="UNRESOLVED" for x in missing))
+        r2=c.evaluate({22:{("EQUITY",1):{"A":samples,"B":missing}}},days)["horizons"]["22"]["groups"][0]
+        self.assertGreater(r2["unresolved_rows"],0)
 
     def test_capital_policy_cannot_approve(self):
         with tempfile.TemporaryDirectory() as tmp:
