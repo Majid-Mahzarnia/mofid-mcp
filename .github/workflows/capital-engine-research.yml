@@ -34,7 +34,7 @@ jobs:
         run: |
           python3 tests/test_operational_release.py
           python3 production-src/portfolio-status/statistical_ranking.py
-          python3 production-src/portfolio-research/engine.py --self-test
+          python3 -c 'import runpy; runpy.run_path("production-src/portfolio-research/engine.py", run_name="legacy_test")["self_test"]()'
       - name: Independent engine and identical-output tests
         env:
           LEGACY_RANKING_BASELINE: ${{ runner.temp }}/statistical_ranking_before.py
