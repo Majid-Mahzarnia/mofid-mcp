@@ -24,7 +24,7 @@ from collections import Counter
 from contextlib import closing
 from zoneinfo import ZoneInfo
 
-VERSION = "0.1.0-research"
+VERSION = "0.2.0-research"
 SCHEMA_VERSION = "capital.1"
 TEHRAN = ZoneInfo("Asia/Tehran")
 ROOT = Path(__file__).resolve().parent
@@ -42,6 +42,7 @@ def local_module(name):
 
 validation=local_module("validation")
 policy=local_module("policy")
+cross=local_module("cross_sectional")
 
 WINDOWS = (240, 90, 60, 30, 20, 10, 5)
 HORIZONS = (5, 10, 15, 20, 22)
@@ -73,9 +74,12 @@ def rounded(x):
 def mean(xs):
     return st.fmean(xs) if xs else None
 
-def three_months_before(day):
-    y, m = divmod(day.year * 12 + day.month - 1 - 3, 12)
+def months_before(day,months):
+    y, m = divmod(day.year * 12 + day.month - 1 - months, 12)
     return dt.date(y, m + 1, min(day.day, calendar.monthrange(y, m + 1)[1]))
+
+def three_months_before(day):
+    return months_before(day,3)
 
 def validated_rows(rows, today):
     result, seen = [], set()
@@ -121,7 +125,9 @@ def summarize_daily(prices, minimum=1):
     xs = [(b/a-1)*100 for a,b in zip(prices,prices[1:])]
     n=len(xs)
     if n<minimum:
-        return {"status":"INSUFFICIENT_HISTORY","observations":n,"required_returns":minimum}
+        return {"status":"INSUFFICIENT_HISTORY","observations":n,"required_returns":minimum,
+                "positive_days":sum(x>0 for x in xs),"negative_days":sum(x<0 for x in xs),
+                "flat_days":sum(x==0 for x in xs),"positive_percent":rounded(100*sum(x>0 for x in xs)/n) if n else None}
     pos=[x for x in xs if x>0]; neg=[x for x in xs if x<0]
     return {"status":"VALID","observations":n,
             "positive_days":len(pos),"negative_days":len(neg),"flat_days":n-len(pos)-len(neg),
@@ -312,7 +318,7 @@ def load_market(path):
         db.rollback()
     return universe,rows,counts,inventory
 
-def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,quality):
+def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,quality,coverage_before_cutoff=False):
     result={"isin":isin,"symbol":symbol,"asset_group":group,"stored_candles":len(rows),
             "decision":"INSUFFICIENT_DATA","validation_status":"RESEARCH_ONLY",
             "forecast_status":"UNKNOWN","future_probabilities":{str(h):{k:None for k in EVENTS} for h in HORIZONS},
@@ -324,11 +330,15 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,qual
     except (ValueError,OverflowError,TypeError,OSError) as exc:
         result["reasons"]=["INVALID_HISTORY:"+type(exc).__name__]
         return result
-    if len(valid)<2:
+    if not valid:
         result["reasons"]=["NO_VALID_COMPLETED_HISTORY"];return result
     # Use common latest stored date, not each symbol's last date, for the calendar filter.
     active=[r for r in valid if r[5]>0]
     stats=daily_windows(valid,asof)
+    stats["all"]["scope"]="AVAILABLE_HISTORY_WITHIN_SIX_MONTHS"
+    stats["calendar_6_months"]={**stats["all"],"from_date":months_before(asof,6).isoformat(),"through_date":asof.isoformat()}
+    result["observed_history_start"]=valid[0][0]
+    result["observed_history_span_calendar_days"]=(dt.date.fromisoformat(valid[-1][0])-dt.date.fromisoformat(valid[0][0])).days+1
     result.update(last_completed_date=valid[-1][0],valid_completed_bars=len(valid),
                   zero_volume_bars=len(valid)-len(active),historical_statistics=stats)
     cal=stats["calendar_3_months"]
@@ -340,6 +350,16 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,qual
     reasons=["NO_INDEPENDENT_EXECUTION_VALIDATION","FORECAST_NOT_CALIBRATED",
              "MARKET_REGIME_UNKNOWN","POINT_IN_TIME_FUNDAMENTALS_UNVERIFIED",
              "ORDER_BOOK_HALTS_PRICE_LIMITS_UNVERIFIED"]
+    # A short observed series is not proof of recent listing. Surface it
+    # without pretending that incomplete history satisfies the 55% filter.
+    partial=stats["all"]
+    if not cal["history_covers_start"] and not coverage_before_cutoff and valid[-1][0]==asof.isoformat() and active and active[-1][0]==asof.isoformat():
+        result["opportunity_watch"]={"status":"NEW_OPPORTUNITY_WATCHLIST","listing_date_verified":False,
+            "reason":"SHORT_OBSERVED_HISTORY_NOT_CONFIRMED_NEW_LISTING","observed_positive_percent":partial.get("positive_percent"),
+            "observed_returns":partial.get("observations",0),"calendar_55_filter_verified":False,
+            "forecast_status":"UNKNOWN","actionable":False}
+    else:
+        result["opportunity_watch"]={"status":"NOT_SHORT_CURRENT_HISTORY","actionable":False}
     if not passed:reasons.append("CALENDAR_3M_POSITIVE_FILTER_NOT_MET")
     if valid[-1][0]!=asof.isoformat():reasons.append("LAGS_LATEST_STORED_DATE")
     if len(active)<121:reasons.append("LIMITED_HISTORY")
@@ -373,7 +393,7 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,qual
     result["reasons"]=reasons
     return result
 
-def analyze(db_path,snapshot_path,now,policy_config=None):
+def analyze(db_path,snapshot_path,now,policy_config=None,progress=None):
     if policy_config is None:policy_config=policy.load_policy()
     today=now.astimezone(TEHRAN).date()
     snap,quality=snapshot_info(snapshot_path,now)
@@ -397,11 +417,51 @@ def analyze(db_path,snapshot_path,now,policy_config=None):
             except (ValueError,TypeError,OverflowError,OSError):continue
     if not dates:raise ValueError("NO_COMPLETED_MARKET_DATA")
     asof=max(dates)
+    cutoff=months_before(asof,6)
+    # Strict six-month cap for ALL new model features and outcomes.
+    # Older data are counted only as provenance (not used as prices).
+    scoped={};prior=set();calendar_set=set()
+    for isin,g in groups.items():
+        keep=[]
+        for row in g:
+            try:day=legacy.parse_date(row[0])
+            except (ValueError,TypeError,OverflowError,OSError):continue
+            if day<cutoff:prior.add(isin);continue
+            if day>asof:continue
+            keep.append(row)
+        scoped[isin]=keep
+        try:
+            checked=validated_rows(keep,today)
+            calendar_set.update(r[0] for r in checked if r[5]>0)
+        except (ValueError,TypeError,OverflowError,OSError):pass
+    common_calendar=sorted(calendar_set)
     results={}
-    for isin,symbol,group in universe:
+    cohorts={h:{} for h in HORIZONS}
+    sectors={}
+    with closing(sqlite3.connect(db_path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)) as db:
+        db.execute("PRAGMA query_only=ON")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='instruments'").fetchone():
+            sectors=dict(db.execute("SELECT isin,sector FROM instruments"))
+    for number,(isin,symbol,group) in enumerate(universe,1):
         if not isinstance(isin,str) or not ISIN.fullmatch(isin):
             raise ValueError("INVALID_UNIVERSE_IDENTITY")
-        results[isin]=analyze_symbol(isin,symbol,group,groups.get(isin,[]),asof,today,snap,policy_config,quality)
+        result=analyze_symbol(isin,symbol,group,scoped.get(isin,[]),asof,today,snap,policy_config,quality,isin in prior)
+        result["stored_candles_total"]=len(groups.get(isin,[]))
+        results[isin]=result
+        key=cross.group_key(group,sectors.get(isin),isin)
+        if key is not None:
+            try:valid=validated_rows(scoped.get(isin,[]),today)
+            except (ValueError,TypeError,OverflowError,OSError):valid=[]
+            feature_cache={}
+            def cached_features(rows,i):
+                if i not in feature_cache:feature_cache[i]=features(rows,i)
+                return feature_cache[i]
+            for h in HORIZONS:
+                cohorts[h].setdefault(key,{})[isin]=cross.collect(valid,common_calendar,h,COSTS["HIGH_COST"],cached_features,net_return)
+        if progress:progress(number,len(universe),isin,symbol,result)
+    cohort_report=cross.evaluate(cohorts,common_calendar)
+    watch=[{"isin":x["isin"],"symbol":x["symbol"],**x["opportunity_watch"]} for x in results.values()
+           if x.get("opportunity_watch",{}).get("status")=="NEW_OPPORTUNITY_WATCHLIST"]
     fingerprint=digest.hexdigest()
     decisions=Counter(x["decision"] for x in results.values())
     filter_pass=sum(x.get("calendar_filter",{}).get("passed") is True for x in results.values())
@@ -415,10 +475,13 @@ def analyze(db_path,snapshot_path,now,policy_config=None):
           "evaluated_final_samples":sum(x["evaluated"] for x in folds),
           "unresolved_final_samples":sum(x["unresolved"] for x in folds),
           "unknown_training_final_samples":sum(x["unknown_training"] for x in folds)}
-    config_hash=hashlib.sha256(json.dumps({"policy":policy_config,"costs":COSTS},sort_keys=True,allow_nan=False).encode()).hexdigest()
-    code_hash=hashlib.sha256(b"".join((ROOT/n).read_bytes() for n in ("engine.py","policy.py","validation.py"))).hexdigest()
+    config_hash=hashlib.sha256(json.dumps({"policy":policy_config,"costs":COSTS,"max_history_months":6},sort_keys=True,allow_nan=False).encode()).hexdigest()
+    code_hash=hashlib.sha256(b"".join((ROOT/n).read_bytes() for n in ("engine.py","policy.py","validation.py","cross_sectional.py"))).hexdigest()
     return {"schema_version":SCHEMA_VERSION,"model_version":VERSION,"generated_at":now.isoformat(),
        "configuration_fingerprint":config_hash,"model_source_sha256":code_hash,
+       "history_scope":{"maximum_calendar_months":6,"from_date":cutoff.isoformat(),"through_date":asof.isoformat(),"calendar":"GREGORIAN_TEHRAN","legacy_history_unchanged":True},
+       "cross_sectional_research":cohort_report,
+       "new_opportunity_watchlist":{"status":"RESEARCH_ONLY","count":len(watch),"items":watch,"ranking_method":"NONE_NOT_BUY_SIGNALS"},
        "capital_protection":policy.gate(policy_config,quality,filter_pass>0),
        "temporal_proxy_validation_summary":validation_counts,
        "rankings":{name:{"status":"UNAVAILABLE_NO_VALIDATED_FORECAST","items":[]} for name in
@@ -426,7 +489,7 @@ def analyze(db_path,snapshot_path,now,policy_config=None):
            "entry_quality","portfolio_replacement","final_decision")},
        "source_timestamp":asof.isoformat(),"market_data_age_calendar_days":(today-asof).days,
        "source_fingerprint":fingerprint,"snapshot_quality":quality,
-       "data_quality":{"universe":len(universe),"adjusted_rows_in_universe":len(rows),"rows_by_adjustment":counts,"source_table_record_counts":inventory,
+       "data_quality":{"universe":len(universe),"adjusted_rows_in_universe":len(rows),"adjusted_rows_in_scope":sum(len(x) for x in scoped.values()),"rows_by_adjustment":counts,"source_table_record_counts":inventory,
           "symbols_with_completed_history":sum(x.get("valid_completed_bars",0)>1 for x in results.values()),
           "calendar_55_filter_passed":filter_pass},
        "cost_assumptions":{k:dict(zip(("buy_rate","sell_rate","slippage_per_side"),v)) for k,v in COSTS.items()},
@@ -471,10 +534,18 @@ def main():
         parser.error("Use an independent capital-latest.json output")
     start=time.monotonic();now=utc_now()
     try:
-        report=analyze(args.db,args.snapshot,now,policy.load_policy(args.policy))
+        counts=Counter()
+        def progress(n,total,isin,symbol,result):
+            counts[result["decision"]]+=1
+            if result.get("opportunity_watch",{}).get("status")=="NEW_OPPORTUNITY_WATCHLIST":counts["NEW_WATCH"]+=1
+            if n==1 or n%50==0 or n==total:
+                elapsed=time.monotonic()-start
+                payload={"stage":"SYMBOL_SCREENING","processed":n,"total":total,"percent":round(n/total*100,2),"current_isin":isin,"current_symbol":symbol,"elapsed_seconds":round(elapsed,2),"symbols_per_second":round(n/max(elapsed,.001),2),"eta_screening_seconds":round(elapsed/n*(total-n),1),"counts":dict(counts)}
+                print("CAPITAL_PROGRESS: "+json.dumps(payload,ensure_ascii=False),flush=True)
+        report=analyze(args.db,args.snapshot,now,policy.load_policy(args.policy),progress)
         report["duration_seconds"]=rounded(time.monotonic()-start)
         atomic_write(target,report)
-        print(json.dumps({k:v for k,v in report.items() if k!="symbols"},ensure_ascii=False,allow_nan=False))
+        print(json.dumps({k:v for k,v in report.items() if k not in ("symbols","cross_sectional_research","new_opportunity_watchlist")},ensure_ascii=False,allow_nan=False))
     except Exception as e:
         # Fail closed; do not retain a misleading success as current. No secret
         # exception details in output. The original source databases are untouched.
