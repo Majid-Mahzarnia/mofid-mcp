@@ -1,0 +1,28 @@
+[Unit]
+Description=ATLAS sanitized capital research dashboard publication
+OnFailure=portfolio-capital-invalidate.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -B /opt/portfolio-capital-engine/production-src/portfolio-capital/dashboard/publish.py --report /var/lib/portfolio-capital-engine/capital-latest.json
+StateDirectory=portfolio-capital-public
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+RestrictAddressFamilies=AF_UNIX
+CPUQuota=100%
+MemoryMax=512M
+TimeoutStartSec=60s
+LimitFSIZE=16M
+UMask=0077
