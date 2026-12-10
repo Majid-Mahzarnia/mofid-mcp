@@ -541,6 +541,7 @@ def main():
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--policy",type=Path,default=None)
     parser.add_argument("--previous",type=Path,default=None)
+    parser.add_argument("--compare-existing",action="store_true")
     args=parser.parse_args()
     # Only permit a new independent output name. Explicitly forbid replacement
     # of either input or the existing ATLAS report/database.
@@ -566,6 +567,15 @@ def main():
                 publish_progress({"status":"RUNNING",**payload})
                 print("CAPITAL_PROGRESS: "+json.dumps(payload,ensure_ascii=False),flush=True)
         previous=None
+        if args.previous and args.compare_existing:raise ValueError("PREVIOUS_MODE_CONFLICT")
+        if args.compare_existing and target.exists():
+            try:
+                if target.is_symlink() or target.stat().st_size>MAX_REPORT_BYTES:raise ValueError("INVALID_EXISTING_REPORT")
+                candidate=json.loads(target.read_text())
+                stamp=dt.datetime.fromisoformat(candidate["generated_at"])
+                if stamp.tzinfo and stamp<now:previous=candidate
+            except (OSError,ValueError,TypeError,KeyError,AttributeError):
+                previous=None
         if args.previous:
             if args.previous.resolve()==target or args.previous.name!="capital-latest.json" or args.previous.stat().st_size>MAX_REPORT_BYTES:
                 raise ValueError("INVALID_PREVIOUS_REPORT")
