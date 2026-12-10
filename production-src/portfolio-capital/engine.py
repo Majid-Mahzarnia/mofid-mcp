@@ -307,6 +307,7 @@ def load_market(path):
         counts=dict(db.execute("SELECT adjusted,COUNT(*) FROM daily_candles GROUP BY adjusted"))
         # Aggregate only; never query private account or portfolio tables.
         available={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        sectors=dict(db.execute("SELECT isin,sector FROM instruments")) if "instruments" in available else {}
         inventory={}
         for table in ("financial_history","financial_cache","money_flow_observations","money_flow_symbol_samples","fund_nav_observations","market_snapshots","technical_indicators","trade_level_history"):
             inventory[table]=db.execute("SELECT COUNT(*) FROM "+table).fetchone()[0] if table in available else None
@@ -316,7 +317,7 @@ def load_market(path):
           WHERE c.adjusted=1 ORDER BY c.isin,c.candle_time""").fetchall()
         if len(rows)>MAX_ROWS:raise ValueError("ROW_BUDGET_EXCEEDED")
         db.rollback()
-    return universe,rows,counts,inventory
+    return universe,rows,counts,inventory,sectors
 
 def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,quality,coverage_before_cutoff=False):
     result={"isin":isin,"symbol":symbol,"asset_group":group,"stored_candles":len(rows),
@@ -336,6 +337,7 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,qual
     active=[r for r in valid if r[5]>0]
     stats=daily_windows(valid,asof)
     stats["all"]["scope"]="AVAILABLE_HISTORY_WITHIN_SIX_MONTHS"
+    for w in (1,3):stats[str(w)]=summarize_daily([r[4] for r in active][-w-1:],w)
     stats["calendar_6_months"]={**stats["all"],"from_date":months_before(asof,6).isoformat(),"through_date":asof.isoformat()}
     result["observed_history_start"]=valid[0][0]
     result["observed_history_span_calendar_days"]=(dt.date.fromisoformat(valid[-1][0])-dt.date.fromisoformat(valid[0][0])).days+1
@@ -356,7 +358,8 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,qual
     if not cal["history_covers_start"] and not coverage_before_cutoff and valid[-1][0]==asof.isoformat() and active and active[-1][0]==asof.isoformat():
         result["opportunity_watch"]={"status":"NEW_OPPORTUNITY_WATCHLIST","listing_date_verified":False,
             "reason":"SHORT_OBSERVED_HISTORY_NOT_CONFIRMED_NEW_LISTING","observed_positive_percent":partial.get("positive_percent"),
-            "observed_returns":partial.get("observations",0),"calendar_55_filter_verified":False,
+            "observed_returns":partial.get("observations",0),"observed_span_calendar_days":result["observed_history_span_calendar_days"],
+            "return_1":stats["1"],"return_3":stats["3"],"return_5":stats["5"],"calendar_55_filter_verified":False,
             "forecast_status":"UNKNOWN","actionable":False}
     else:
         result["opportunity_watch"]={"status":"NOT_SHORT_CURRENT_HISTORY","actionable":False}
@@ -397,12 +400,12 @@ def analyze(db_path,snapshot_path,now,policy_config=None,progress=None):
     if policy_config is None:policy_config=policy.load_policy()
     today=now.astimezone(TEHRAN).date()
     snap,quality=snapshot_info(snapshot_path,now)
-    universe,rows,counts,inventory=load_market(db_path)
+    universe,rows,counts,inventory,sectors=load_market(db_path)
     if not universe:raise ValueError("EMPTY_UNIVERSE")
     digest=hashlib.sha256()
     groups={}
     # Hash source content, not output timestamp. Keep all universe members.
-    for u in universe:digest.update(json.dumps(u,ensure_ascii=False,allow_nan=False).encode()+b"\n")
+    for u in universe:digest.update(json.dumps([*u,sectors.get(u[0])],ensure_ascii=False,allow_nan=False).encode()+b"\n")
     for isin,group in itertools.groupby(rows,key=lambda x:x[0]):
         g=[x[1:] for x in group];groups[isin]=g
         for row in g:
@@ -425,9 +428,9 @@ def analyze(db_path,snapshot_path,now,policy_config=None,progress=None):
         keep=[]
         for row in g:
             try:day=legacy.parse_date(row[0])
-            except (ValueError,TypeError,OverflowError,OSError):continue
+            except (ValueError,TypeError,OverflowError,OSError):keep.append(row);continue
             if day<cutoff:prior.add(isin);continue
-            if day>asof:continue
+            if asof<day<=today:continue
             keep.append(row)
         scoped[isin]=keep
         try:
@@ -437,11 +440,6 @@ def analyze(db_path,snapshot_path,now,policy_config=None,progress=None):
     common_calendar=sorted(calendar_set)
     results={}
     cohorts={h:{} for h in HORIZONS}
-    sectors={}
-    with closing(sqlite3.connect(db_path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)) as db:
-        db.execute("PRAGMA query_only=ON")
-        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='instruments'").fetchone():
-            sectors=dict(db.execute("SELECT isin,sector FROM instruments"))
     for number,(isin,symbol,group) in enumerate(universe,1):
         if not isinstance(isin,str) or not ISIN.fullmatch(isin):
             raise ValueError("INVALID_UNIVERSE_IDENTITY")
@@ -535,16 +533,25 @@ def main():
     start=time.monotonic();now=utc_now()
     try:
         counts=Counter()
+        progress_path=target.parent/"capital-progress.json"
+        if progress_path.is_symlink() or progress_path.resolve() in (args.db.resolve(),args.snapshot.resolve(),target):
+            raise ValueError("UNSAFE_PROGRESS_PATH")
+        def publish_progress(payload):
+            atomic_write(progress_path,{"schema_version":"capital.progress.1","model_version":VERSION,
+                "generated_at":utc_now().isoformat(),**payload})
+        publish_progress({"stage":"LOADING_DATA","status":"RUNNING","percent":None})
         def progress(n,total,isin,symbol,result):
             counts[result["decision"]]+=1
             if result.get("opportunity_watch",{}).get("status")=="NEW_OPPORTUNITY_WATCHLIST":counts["NEW_WATCH"]+=1
             if n==1 or n%50==0 or n==total:
                 elapsed=time.monotonic()-start
                 payload={"stage":"SYMBOL_SCREENING","processed":n,"total":total,"percent":round(n/total*100,2),"current_isin":isin,"current_symbol":symbol,"elapsed_seconds":round(elapsed,2),"symbols_per_second":round(n/max(elapsed,.001),2),"eta_screening_seconds":round(elapsed/n*(total-n),1),"counts":dict(counts)}
+                publish_progress({"status":"RUNNING",**payload})
                 print("CAPITAL_PROGRESS: "+json.dumps(payload,ensure_ascii=False),flush=True)
         report=analyze(args.db,args.snapshot,now,policy.load_policy(args.policy),progress)
         report["duration_seconds"]=rounded(time.monotonic()-start)
         atomic_write(target,report)
+        publish_progress({"stage":"REPORT_PUBLISHED","status":"COMPLETED","percent":100,"decision":report["decision"],"watchlist_count":report["new_opportunity_watchlist"]["count"]})
         print(json.dumps({k:v for k,v in report.items() if k not in ("symbols","cross_sectional_research","new_opportunity_watchlist")},ensure_ascii=False,allow_nan=False))
     except Exception as e:
         # Fail closed; do not retain a misleading success as current. No secret
@@ -555,6 +562,8 @@ def main():
                 "failure_code":str(e) if re.fullmatch(r"[A-Z0-9_:]{1,80}",str(e)) else "RESEARCH_RUN_FAILED",
                 "final_ranking":[]}
         try:atomic_write(target,failed)
+        except Exception:pass
+        try:publish_progress({"stage":"FAILED","status":"FAILED","percent":None,"decision":"NO_TRADE"})
         except Exception:pass
         print(json.dumps(failed),file=sys.stderr)
         return 1
