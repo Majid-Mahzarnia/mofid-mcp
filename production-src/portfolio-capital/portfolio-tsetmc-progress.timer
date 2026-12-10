@@ -1,0 +1,11 @@
+[Unit]
+Description=ATLAS TSETMC progress snapshot timer
+
+[Timer]
+OnActiveSec=30s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=portfolio-tsetmc-progress.service
+
+[Install]
+WantedBy=timers.target

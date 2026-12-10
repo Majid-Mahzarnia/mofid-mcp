@@ -1,0 +1,29 @@
+[Unit]
+Description=ATLAS aggregate TSETMC collection progress
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 -B /var/lib/portfolio-capital-audit/tsetmc-collector-v1/code/tsetmc_progress.py
+Restart=no
+TimeoutStartSec=45s
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/lib/portfolio-tsetmc-public
+InaccessiblePaths=-/etc/portfolio -/var/lib/portfolio-control-center -/var/lib/portfolio-codal-collector -/var/lib/portfolio-capital-engine -/var/lib/portfolio-final-market -/var/lib/portfolio-final-publisher -/var/lib/portfolio-capital-public -/opt/mofid-agent -/run/mofid-browser
+MemoryMax=128M
+CPUQuota=25%
+Nice=15
+IOSchedulingClass=idle
+LimitFSIZE=1M
