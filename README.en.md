@@ -93,3 +93,7 @@ Local CLI and web access do not require a working external tunnel. A working loc
 Use a strong unique administrator password, independently verify the self-signed TLS fingerprint, restrict network access, and never publish real credentials, API tokens, private keys, account reports or databases. See the security and troubleshooting guides above.
 
 The stable source version of the core remains 2.0.0-rc.2 for compatibility. Older core-only installation documents and the v2 release are legacy references; the v3 release installer is the recommended integrated entry point. Documentation on main includes improvements made after the immutable release tag.
+
+## Contributing and license
+
+[Contribution guide](CONTRIBUTING.md) · [Security policy](SECURITY.en.md) · [MIT license](LICENSE) · [ChatGPT connection guide](docs/CHATGPT.en.md)
