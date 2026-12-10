@@ -1,0 +1,47 @@
+name: Capital dashboard overlay acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'production-src/portfolio-capital/dashboard/**'
+      - 'tests/test_capital_dashboard.py'
+      - '.github/workflows/capital-dashboard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: capital-dashboard-overlay
+  cancel-in-progress: false
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build exact pinned overlay and check legacy installer
+        run: |
+          set -Eeuo pipefail
+          python3 production-src/portfolio-capital/dashboard/build.py --base control-center/one-click-install.sh --output "$RUNNER_TEMP/atlas-capital.sh"
+          bash -n "$RUNNER_TEMP/atlas-capital.sh"
+          bash "$RUNNER_TEMP/atlas-capital.sh" --extract "$RUNNER_TEMP/capital-source"
+          node --check "$RUNNER_TEMP/capital-source/app.js"
+          python3 -m py_compile "$RUNNER_TEMP/capital-source/server.py"
+          git diff --exit-code -- control-center/one-click-install.sh
+      - name: Install isolated browser test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core python3-venv python3-cryptography
+          python3 -m venv "$RUNNER_TEMP/capital-venv"
+          "$RUNNER_TEMP/capital-venv/bin/pip" install 'playwright==1.51.0' 'cryptography>=44,<47'
+          "$RUNNER_TEMP/capital-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Run existing self-tests on candidate overlay
+        run: bash "$RUNNER_TEMP/atlas-capital.sh" --self-test
+      - name: Actual browser acceptance and screenshot evidence
+        run: |
+          "$RUNNER_TEMP/capital-venv/bin/python" tests/test_capital_dashboard.py "$RUNNER_TEMP/capital-source" "$RUNNER_TEMP/capital-demo"
+      - name: Upload synthetic-only browser evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: capital-dashboard-demo
+          path: ${{ runner.temp }}/capital-demo/*.png
+          retention-days: 14
