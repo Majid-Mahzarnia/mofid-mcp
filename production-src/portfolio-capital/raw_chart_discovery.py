@@ -14,18 +14,19 @@ from urllib.parse import urlsplit,parse_qsl
 
 HOME=Path("/home/mofid-agent")
 BASE="https://tg.mofidonline.com"
+API="https://mofidonline.com"
 CHART="/apigateway/api/v1/charts/history"
 TARGET="IRO1MSMI0001"
 MAX_CHART_REQUESTS=4
 def require(ok,reason):
     if not ok:raise ValueError(reason)
-def trusted(url):
+def trusted(url,host="tg.mofidonline.com"):
     try:
         p=urlsplit(url)
-        return p.scheme=="https" and p.hostname=="tg.mofidonline.com" and p.port in (None,443) and p.username is None and p.password is None
+        return p.scheme=="https" and p.hostname==host and p.port in (None,443) and p.username is None and p.password is None
     except ValueError:return False
 def metadata(url):
-    require(trusted(url),"UNTRUSTED_ORIGIN")
+    require(trusted(url,"mofidonline.com"),"UNTRUSTED_API_ORIGIN")
     p=urlsplit(url);require(p.path==CHART and len(p.query)<=2048,"CHART_PATH")
     pairs=parse_qsl(p.query,keep_blank_values=True,max_num_fields=32)
     result={};seen=set()
@@ -71,7 +72,7 @@ CONTROLS=r"""
 """
 def observe():
     from playwright.sync_api import sync_playwright
-    records=[];errors=[];count=0;blocked=0;stop=False;controls=[]
+    records=[];errors=[];count=0;blocked=0;stop=False;controls=[];pages=[];observed_requests=0
     with sync_playwright() as pw:
         profile=HOME/"snap/chromium/common/mofid-auth"
         require(profile.is_dir() and not profile.is_symlink() and profile.stat().st_uid==os.geteuid(),"PROFILE_REQUIRED")
@@ -90,26 +91,42 @@ def observe():
                 except (ValueError,TypeError):
                     stop=True;blocked+=1;r.abort();return
                 count+=1;r.continue_()
+            def request(r):
+                nonlocal observed_requests,stop
+                if trusted(r.url,"mofidonline.com") and urlsplit(r.url).path==CHART:
+                    observed_requests+=1
+                    if observed_requests>MAX_CHART_REQUESTS:stop=True
             def response(r):
                 nonlocal stop
-                if not trusted(r.url):return
+                if not (trusted(r.url) or trusted(r.url,"mofidonline.com")):return
                 if r.status in (401,403,429):
                     stop=True
                     if r.status not in errors:errors.append(r.status)
-                if urlsplit(r.url).path!=CHART:return
+                if not trusted(r.url,"mofidonline.com") or urlsplit(r.url).path!=CHART:return
                 if len(records)>=MAX_CHART_REQUESTS:stop=True;return
                 try:
                     q=metadata(r.url)
                     records.append({"method":r.request.method,"http":r.status,"query":q,
                         "target_match":q.get("symbol")==TARGET})
                 except (ValueError,TypeError):stop=True
-            ctx.route(re.compile(r"^https://tg\.mofidonline\.com(?::443)?/apigateway/api/v1/charts/history(?:\?.*)?$"),route)
-            page.on("response",response)
-            r=page.goto(BASE+"/trading-chart/"+TARGET,wait_until="domcontentloaded",timeout=30000)
-            require(r is not None and r.ok and trusted(page.url) and urlsplit(page.url).path.rstrip("/")=="/trading-chart/"+TARGET,"CHART_NAVIGATION_REVIEW")
-            for _ in range(10):
+            ctx.route(re.compile(r"^https://mofidonline\.com(?::443)?/apigateway/api/v1/charts/history(?:\?.*)?$"),route)
+            ctx.on("request",request)
+            ctx.on("response",response)
+            # Same warm-up sequence as the existing market scanner; the
+            # primary-equity target is verified against the read-only database.
+            for path in ("/","/market","/trading-chart/"+TARGET):
                 if stop:break
-                page.wait_for_timeout(1000)
+                r=page.goto(BASE+path,wait_until="domcontentloaded",timeout=30000)
+                require(r is not None and r.ok and trusted(page.url),"NAVIGATION_REVIEW")
+                require(urlsplit(page.url).path.rstrip("/")==path.rstrip("/"),"PAGE_PATH_CHANGED")
+                for _ in range(8):
+                    if stop:break
+                    page.wait_for_timeout(1000)
+                counts=page.evaluate("() => ({canvas:document.querySelectorAll('canvas').length,iframe:document.querySelectorAll('iframe').length,buttons:document.querySelectorAll('button').length,password_inputs:document.querySelectorAll('input[type=password]').length})")
+                pages.append({"path":path,"http":r.status,"frames":len(page.frames),"structure":counts,"chart_responses":len(records)})
+                print("UI_PAGE_OBSERVED:",path,"HTTP",r.status,"CHART_RESPONSES",len(records),flush=True)
+                if counts["password_inputs"]>0:stop=True
+                if not trusted(page.url) or urlsplit(page.url).path.rstrip("/")!=path.rstrip("/"):stop=True
             if not stop:
                 for i,frame in enumerate(page.frames[:16]):
                     if not trusted(frame.url):continue
@@ -121,14 +138,15 @@ def observe():
                             if isinstance(item,dict) and isinstance(item.get("label"),str) and len(item["label"])<=80:
                                 controls.append({"frame":i,"label":item["label"],"tag":item["tag"],"disabled":item["disabled"],"pressed":item["pressed"]})
                     except Exception:continue
-            require(trusted(page.url) and urlsplit(page.url).path.rstrip("/")=="/trading-chart/"+TARGET,"CHART_ORIGIN_CHANGED")
+            if not stop:require(trusted(page.url) and urlsplit(page.url).path.rstrip("/")=="/trading-chart/"+TARGET,"CHART_ORIGIN_CHANGED")
         finally:ctx.close()
     return {"schema_version":"capital.raw-chart-discovery.1","generated_at":dt.datetime.now(dt.timezone.utc).isoformat(),
-        "status":"SOURCE_REVIEW_REQUIRED" if stop else "UI_OBSERVED_ONLY","isin":TARGET,"chart_requests_allowed":count,
+        "status":"SOURCE_REVIEW_REQUIRED" if stop else ("UI_OBSERVED_ONLY" if any(r["http"]==200 and r["target_match"] and r["method"]=="GET" for r in records) else "NO_CHART_EVIDENCE"),"isin":TARGET,"chart_requests_allowed":count,
+        "api_origin":API,"ui_origin":BASE,"observed_chart_request_events":observed_requests,"pages":pages,
         "chart_requests_blocked":blocked,"chart_request_budget":MAX_CHART_REQUESTS,"stop_http_statuses":errors,
         "chart_responses":records,"adjustment_and_timeframe_controls":controls,
         "raw_basis_verified":False,"daily_raw_imports":0,"database_writes":0,"ranking_eligible":False,"decision":"NO_TRADE",
-        "limitations":["Default UI only; no control clicked or API request fabricated.","Request parameter alone does not establish price basis."]}
+        "limitations":["Scanner-equivalent navigation; no control clicked or API request fabricated.","Request parameter alone does not establish price basis."]}
 def main():
     p=argparse.ArgumentParser();p.add_argument("--output",type=Path,required=True);a=p.parse_args()
     require(Path.home()==HOME and os.geteuid()!=0,"SERVICE_IDENTITY_REQUIRED")
