@@ -35,6 +35,35 @@ class Tests(unittest.TestCase):
         c,rejected,n=s.select([b,a,a],"وبملت",NOW)
         self.assertEqual(n,2);self.assertEqual(c["tracing_no"],"1650595")
         self.assertEqual(rejected,{"DUPLICATE_TRACE":1})
+    def test_redirect_policy(self):
+        src="https://www.codal.ir/Reports/Decision.aspx?LetterSerial=abc%3d%3d&rt=3"
+        ok="/Reports/InterimStatement.aspx?LetterSerial=abc%3D%3D"
+        self.assertEqual(s.interim_target(src,ok),"https://www.codal.ir"+ok)
+        for target in (
+            "https://evil.example"+ok,"http://www.codal.ir"+ok,
+            "https://codal.ir"+ok,"https://www.codal.ir:443"+ok,
+            "/Reports/InterimStatement.aspx?LetterSerial=other",
+            ok+"&LetterSerial=abc%3D%3D",ok+"&extra=1",ok+"#fragment",
+            "/Reports/Decision.aspx?LetterSerial=abc%3D%3D",
+            "/Reports/InterimStatement.aspx?LetterSerial=",
+            None):
+            with self.subTest(target=target),self.assertRaises(d.Stop):
+                s.interim_target(src,target)
+        client=s.Client()
+        calls=[]
+        def request(url):
+            calls.append(url)
+            return (None,ok) if len(calls)==1 else (b"<html></html>",None)
+        client._request=request
+        self.assertEqual(client.get(src),b"<html></html>")
+        self.assertEqual(len(calls),2)
+        calls.clear()
+        def repeated(url):
+            calls.append(url)
+            return None,ok
+        client._request=repeated
+        with self.assertRaisesRegex(d.Stop,"ADDITIONAL_REDIRECT_BLOCKED"):client.get(src)
+        self.assertEqual(len(calls),2)
     def test_html_structure(self):
         x=s.extract('<html><select><option value="1">Income</option></select><table id="outer"><tr><td>Outer<table id="inner"><tr><td>100</td></tr></table></td></tr></table><script>var datasource = {"sheets":[{"cells":[1,2]}]};</script><script>var dataSource = executeCode();</script></html>'.encode())
         self.assertEqual(x["html_cell_count"],2);self.assertEqual(len(x["html_tables"]),2)
