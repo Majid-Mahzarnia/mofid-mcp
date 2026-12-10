@@ -99,6 +99,51 @@ class CapitalTests(unittest.TestCase):
             self.assertEqual(json.loads(out.read_text())["decision"],"NO_TRADE")
             self.assertEqual(out.stat().st_mode&0o777,0o600)
 
+    def test_capital_policy_cannot_approve(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/"policy.json"
+            p.write_text(json.dumps({"loss_limit_percent":0.5,"max_probability_any_loss_percent":5,"max_probability_loss_above_limit_percent":1,"max_expected_shortfall95_loss_percent":1,"min_probability_profit_above_10_percent":80}))
+            policy=capital.policy.load_policy(p)
+            self.assertEqual(policy["loss_limit_percent"],0.5)
+            self.assertEqual(capital.policy.gate(policy,{"status":"OK","system_health":"OK"},True)["decision"],"NO_TRADE")
+            p.write_text('{"strategy_approved":true}')
+            with self.assertRaises(ValueError):capital.policy.load_policy(p)
+            p.write_text('{"loss_limit_percent":-1}')
+            with self.assertRaises(ValueError):capital.policy.load_policy(p)
+
+    def test_temporal_frozen_holdout_and_unresolved(self):
+        from unittest.mock import patch
+        v=capital.validation
+        samples=[]
+        start=dt.date(2010,1,1)
+        for i in range(75):
+            signal=start+dt.timedelta(days=i*25)
+            samples.append({"signal_date":signal.isoformat(),"exit_date":(signal+dt.timedelta(days=22)).isoformat(),
+                "status":"ADJUSTED_PRICE_PROXY","net_return_percent":-4 if i%3==0 else 12,
+                "features":{k:float(i)*(j+1)+math.sin(i/5+j) for j,k in enumerate(capital.FEATURES)}})
+        seen=[]
+        original=v.fit_predict
+        def spy(train,features):
+            seen.append((len(train),max(x["exit_date"] for x in train),features))
+            return original(train,features)
+        with patch.object(v,"fit_predict",side_effect=spy):
+            r=v.evaluate(samples)
+        self.assertEqual(r["initial_train"],45)
+        self.assertEqual(r["final_segment"],15)
+        self.assertEqual(r["frozen_final_segment"]["evaluated"],15)
+        self.assertEqual(r["frozen_final_segment"]["status"],"RETROSPECTIVE_PROXY_ONLY")
+        self.assertTrue(all(x[0]==60 for x in seen[-15:]))
+        self.assertTrue(all(x[1]<samples[60]["signal_date"] for x in seen[-15:]))
+        self.assertFalse(r["independent_holdout_verified"])
+        self.assertFalse(r["production_strategy_approved"])
+        self.assertFalse(r["frozen_final_segment"]["calibration_verified"])
+        samples[-1]["status"]="UNRESOLVED"
+        q=v.evaluate(samples)
+        self.assertEqual(q["frozen_final_segment"]["unresolved"],1)
+        self.assertIsNone(q["frozen_final_segment"]["events"]["above_10"]["brier_matched"])
+        samples[0]["exit_date"]=samples[1]["signal_date"]
+        with self.assertRaises(ValueError):v.evaluate(samples)
+
     def test_old_ranking_identical_full_output(self):
         path=ROOT/"production-src/portfolio-status/statistical_ranking.py"
         before=Path(os.environ.get("LEGACY_RANKING_BASELINE",str(path)))
