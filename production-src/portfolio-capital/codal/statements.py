@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Codal statement pilot: exact-title candidate selection, raw HTML and cell evidence.
+No JavaScript execution, no accounting metric inference, no trading inputs.
+"""
+import argparse
+import calendar
+import datetime as dt
+import hashlib
+from html.parser import HTMLParser
+import json
+import os
+from pathlib import Path
+import re
+import ssl
+import time
+import urllib.parse as up
+import urllib.request as ur
+import urllib.error as ue
+from collections import Counter
+from zoneinfo import ZoneInfo
+import discovery as d
+
+VERSION="0.2.0-statement-pilot"
+TEHRAN=ZoneInfo("Asia/Tehran")
+# Explicit bounded calendar anchor, verified for 1405 only.
+# https://taghvimshamsi.ir/en/calendar/1405/
+DIGITS=str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩","01234567890123456789")
+MAX_BYTES=16*1024*1024
+MAX_CELLS=60000
+MAX_REQUESTS=4
+MIN_INTERVAL=5
+TITLE=re.compile(r"اطلاعات و صورت های مالی(?: میان دوره ای| میاندوره ای| سالانه)?(?: (?P<consolidated>تلفیقی))? دوره (?P<months>3|6|9|12) ماهه منتهی به (?P<end>1405/\d{2}/\d{2}) \((?P<audit>حسابرسی شده|حسابرسی نشده)\)(?: ?(?P<revision>\(اصلاحیه\)))?\Z")
+def clean(s):
+    if not isinstance(s,str):return ""
+    return " ".join(s.translate(DIGITS).replace("ي","ی").replace("ك","ک").replace("\u200c"," ").split())
+def shamsi(s):
+    m=re.fullmatch(r"1405/(\d{2})/(\d{2})(?: (\d{2}):(\d{2}):(\d{2}))?",clean(s))
+    if not m:return None
+    month,day=map(int,m.groups()[:2])
+    if not 1<=month<=12 or not 1<=day<=(31 if month<=6 else 30 if month<12 else 29):return None
+    date=dt.date(2026,3,21)+dt.timedelta(days=(month-1)*31 if month<=6 else 186+(month-7)*30)
+    date+=dt.timedelta(days=day-1)
+    try:return dt.datetime.combine(date,dt.time(*map(int,m.groups()[2:])) if m.group(3) else dt.time(),TEHRAN)
+    except ValueError:return None
+def cutoff(now):
+    x=now.astimezone(TEHRAN).date()
+    y,m=divmod(x.year*12+x.month-7,12)
+    return x.replace(year=y,month=m+1,day=min(x.day,calendar.monthrange(y,m+1)[1]))
+def candidate(x,symbol,now):
+    if not isinstance(x,dict) or d.norm(x.get("Symbol"))!=d.norm(symbol):return None,"SYMBOL_MISMATCH"
+    title=clean(x.get("Title"))
+    # Whole-title match: any extra subsidiary name or unrecognized suffix is rejected.
+    m=TITLE.fullmatch(title)
+    if not m:return None,"TITLE_SCOPE_UNVERIFIED"
+    if x.get("IsEstimate") is not False:return None,"ESTIMATE_OR_UNKNOWN"
+    published=shamsi(x.get("PublishDateTime"))
+    end=shamsi(m["end"])
+    if published is None or end is None or published>now or published.date()<cutoff(now) or end.date()>published.date():return None,"DATE_UNVERIFIED_OR_OUTSIDE_SCOPE"
+    if x.get("HasHtml") is not True:return None,"HTML_UNAVAILABLE"
+    url=d.report_link(x.get("Url"))
+    if not url or up.urlsplit(url).path!="/Reports/Decision.aspx":return None,"REPORT_URL_UNVERIFIED"
+    query=up.parse_qs(up.urlsplit(url).query)
+    if len(query.get("LetterSerial",[]))!=1 or not query["LetterSerial"][0]:return None,"REPORT_SERIAL_UNVERIFIED"
+    trace=x.get("TracingNo")
+    if type(trace) not in (int,str) or not re.fullmatch(r"[0-9]{1,20}",str(trace)):return None,"TRACE_UNVERIFIED"
+    return {"symbol":symbol,"company_name":x.get("CompanyName"),"title":x["Title"],"tracing_no":str(trace),
+      "url":url,"published_at":published.isoformat(),"fiscal_end":end.date().isoformat(),
+      "period_months":int(m["months"]),"scope":"CONSOLIDATED" if m["consolidated"] else "STANDALONE",
+      "audit_title_label":"AUDITED" if m["audit"]=="حسابرسی شده" else "UNAUDITED",
+      "revision_title_label":bool(m["revision"]),"issuer_identity_verified":False,
+      "statement_scope_verified":False,"financial_period_verified":False,"restatement_chain_verified":False},None
+
+def select(rows,symbol,now):
+    found=[];reject=Counter();seen=set()
+    for x in rows:
+        c,e=candidate(x,symbol,now)
+        if c is None:reject[e]+=1;continue
+        if c["tracing_no"] in seen:reject["DUPLICATE_TRACE"]+=1;continue
+        seen.add(c["tracing_no"]);found.append(c)
+    # Choose latest audited-title candidate if present; never merge scopes or replace past versions.
+    found.sort(key=lambda c:(c["audit_title_label"]=="AUDITED",c["published_at"],int(c["tracing_no"])),reverse=True)
+    return found[0] if found else None,dict(reject),len(found)
+
+class Page(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tables=[];self.table=None;self.row=None;self.cell=None;self.cells=0
+        self.options=[];self.option=None;self.scripts=[];self.script=None
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=="table" and self.table is None:self.table={"id":a.get("id"),"rows":[]}
+        if tag=="tr" and self.table is not None:self.row=[]
+        if tag in ("td","th") and self.row is not None:self.cell={"tag":tag,"text":"","rowspan":a.get("rowspan"),"colspan":a.get("colspan"),"id":a.get("id")}
+        if tag=="option":self.option={"value":a.get("value"),"text":""}
+        if tag=="script":self.script=[]
+    def handle_data(self,data):
+        if self.cell is not None:self.cell["text"]+=data
+        if self.option is not None:self.option["text"]+=data
+        if self.script is not None:self.script.append(data)
+    def handle_endtag(self,tag):
+        if tag in ("td","th") and self.cell is not None:
+            self.cells+=1
+            if self.cells>MAX_CELLS:raise d.Stop("CELL_BUDGET")
+            self.cell["text"]=" ".join(self.cell["text"].split())[:1000]
+            self.row.append(self.cell);self.cell=None
+        if tag=="tr" and self.row is not None:
+            if self.table is not None:self.table["rows"].append(self.row)
+            self.row=None;self.cell=None
+        if tag=="table" and self.table is not None:
+            self.tables.append(self.table);self.table=None;self.row=None;self.cell=None
+        if tag=="option" and self.option is not None:
+            if len(self.options)<1000:self.options.append(self.option)
+            self.option=None
+        if tag=="script" and self.script is not None:
+            self.scripts.append("".join(self.script));self.script=None
+
+def extract(raw):
+    try:text=raw.decode("utf-8-sig")
+    except UnicodeDecodeError:raise d.Stop("UNSUPPORTED_HTML_ENCODING") from None
+    page=Page();page.feed(text);page.close()
+    embedded=[]
+    # Only literal JSON objects/arrays after observed candidate variable names.
+    # No eval, browser scripting, JS emulation or arbitrary nested parsing.
+    pattern=re.compile(r"\b(?:var|let|const)\s+(datasource|dataSource)\s*=\s*")
+    for script in page.scripts:
+        for m in pattern.finditer(script):
+            if len(embedded)>=4:raise d.Stop("EMBEDDED_DATA_BUDGET")
+            try:obj,end=json.JSONDecoder().raw_decode(script[m.end():].lstrip())
+            except (ValueError,RecursionError):continue
+            if isinstance(obj,(dict,list)):embedded.append({"variable":m.group(1),"data":obj})
+    return {"html_tables":page.tables,"html_cell_count":page.cells,"sheet_options":page.options,
+      "embedded_json":embedded,"verified_statement_values":False,
+      "unit_verified":False,"period_verified":False,"issuer_verified":False}
+def structure(x):
+    return {"table_count":len(x["html_tables"]),"cell_count":x["html_cell_count"],
+      "table_preview":[{"id":t["id"],"row_count":len(t["rows"]),"first_rows":t["rows"][:2]} for t in x["html_tables"][:8]],
+      "sheet_options":x["sheet_options"][:40],
+      "embedded_json":[{"variable":e["variable"],"schema":d.inventory(e["data"])} for e in x["embedded_json"]],
+      "verified_statement_values":False}
+
+class Client:
+    def __init__(self):
+        self.http=ur.build_opener(ur.ProxyHandler({}),d.NoRedirect(),ur.HTTPSHandler(context=ssl.create_default_context()))
+        self.count=0;self.last=None
+    def get(self,url):
+        if d.report_link(url)!=url or up.urlsplit(url).path!="/Reports/Decision.aspx":raise d.Stop("URL_NOT_ALLOWED")
+        if self.count>=MAX_REQUESTS:raise d.Stop("REQUEST_BUDGET")
+        if self.last is not None:
+            wait=MIN_INTERVAL-(time.monotonic()-self.last)
+            if wait>0:time.sleep(wait)
+        self.count+=1;self.last=time.monotonic()
+        try:
+            req=ur.Request(url,headers={"Accept":"text/html","User-Agent":"ATLAS-Codal-Research/0.2","Accept-Encoding":"identity"})
+            with self.http.open(req,timeout=25) as r:
+                if r.status!=200 or r.geturl()!=url or "text/html" not in r.headers.get("Content-Type","").lower():raise d.Stop("UNEXPECTED_HTML_RESPONSE")
+                raw=r.read(MAX_BYTES+1)
+        except ue.HTTPError as e:raise d.Stop("HTTP_"+str(e.code)) from None
+        except (ue.URLError,OSError,TimeoutError) as e:raise d.Stop("NETWORK_"+type(e).__name__) from None
+        if len(raw)>MAX_BYTES:raise d.Stop("RESPONSE_SIZE_LIMIT")
+        return raw
+
+def save_bytes(path,raw):
+    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"wb") as f:f.write(raw);f.flush();os.fsync(f.fileno())
+def load(path):
+    if path.stat().st_size>MAX_BYTES:raise d.Stop("INPUT_SIZE")
+    return json.loads(path.read_text())
+def run(source,out,client,now):
+    manifest=load(source/"codal-discovery.json")
+    if manifest.get("schema_version")!="capital.codal.discovery.1" or manifest.get("status")!="DISCOVERY_ONLY":raise d.Stop("DISCOVERY_REQUIRED")
+    companies=load(source/"response-01.json");industries=load(source/"response-02.json")
+    if not isinstance(companies,list) or not isinstance(industries,list):raise d.Stop("CATALOG_SCHEMA")
+    report={"schema_version":"capital.codal.statement-pilot.1","version":VERSION,"generated_at":now.isoformat(),
+       "status":"PILOT_ONLY","decision":"NO_TRADE","trade_actions_available":False,
+       "issuer_identity_verified":False,"financial_statement_values_verified":False,"complete_six_month_coverage":False,
+       "history_cutoff":cutoff(now).isoformat(),"samples":[]}
+    for n,symbol in enumerate(d.SAMPLES,3):
+        records=[r for r in manifest["requests"] if r.get("endpoint")=="v2/q" and r.get("symbol")==symbol and r.get("local_response")==f"response-{n:02d}.json"]
+        if len(records)!=1:raise d.Stop("DISCOVERY_SAMPLE_MISMATCH")
+        payload=load(source/f"response-{n:02d}.json")
+        if not isinstance(payload.get("Letters"),list) or len(payload["Letters"])>200:raise d.Stop("SEARCH_SCHEMA_UNKNOWN")
+        c,rejected,count=select(payload["Letters"],symbol,now)
+        cats=[{k:d.safe_scalar(x.get(k)) for k in ("sy","n","i","IG","RT","st","t")} for x in companies if isinstance(x,dict) and d.norm(x.get("sy"))==d.norm(symbol)]
+        ids={str(x["IG"]) for x in cats}
+        group=[{k:d.safe_scalar(x.get(k)) for k in ("Id","Name")} for x in industries if isinstance(x,dict) and str(x.get("Id")) in ids]
+        result={"symbol":symbol,"catalog_exact_symbol_count":len(cats),"catalog_preview":cats[:5],"industry_source_labels":group[:10],
+           "candidate_count":count,"rejected":rejected,"candidate":c,"status":"NO_STRICT_TITLE_CANDIDATE" if c is None else "TITLE_CANDIDATE_ONLY"}
+        report["samples"].append(result)
+        if c is None:continue
+        try:
+            raw=client.get(c["url"])
+            stem="statement-"+c["tracing_no"]
+            save_bytes(out/(stem+".html"),raw)
+            x=extract(raw)
+            d.write_new(out/(stem+".cells.json"),x)
+            result.update(status="HTML_STRUCTURE_EXTRACTED",bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),
+              local_html=stem+".html",local_cells=stem+".cells.json",structure=structure(x))
+            print("STATEMENT_STRUCTURE:",symbol,c["tracing_no"],len(raw),x["html_cell_count"],len(x["embedded_json"]),flush=True)
+        except d.Stop as e:
+            result["status"]="STOPPED";report["status"]="STOPPED_INCOMPLETE";report["stop_reason"]=str(e);break
+    report["request_count"]=client.count
+    d.write_new(out/"statement-pilot.json",report)
+    print(json.dumps(report,ensure_ascii=False,allow_nan=False))
+    print("CODAL_STATEMENT_PILOT:",report["status"])
+    return 2 if report["status"]=="STOPPED_INCOMPLETE" else 0
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--source",type=Path,required=True);p.add_argument("--output-dir",type=Path,required=True)
+    a=p.parse_args()
+    if not a.output_dir.is_dir() or a.output_dir.is_symlink() or any(a.output_dir.iterdir()):p.error("New empty output directory required")
+    return run(a.source,a.output_dir,Client(),dt.datetime.now(dt.timezone.utc))
+if __name__=="__main__":raise SystemExit(main())
