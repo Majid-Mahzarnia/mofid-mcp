@@ -50,6 +50,12 @@ def load(path):
         snapshots=bounded(db,"""SELECT m.isin,m.snapshot_time,m.closing_price,m.last_price,m.trade_value,m.last_trade_date,m.liquidity_percentile
             FROM market_snapshots m JOIN market_universe u ON u.isin=m.isin
             WHERE u.asset_group='EQUITY' AND substr(u.isin,-1)='1' ORDER BY m.isin,m.snapshot_time""",MAX_SNAPSHOT) if "market_snapshots" in tables else []
+        if "money_flow_observations" in tables:
+            size=db.execute("""SELECT COALESCE(SUM(CASE WHEN length(CAST(m.payload_json AS BLOB))<=65536
+                THEN length(CAST(m.payload_json AS BLOB)) ELSE 0 END),0)
+                FROM money_flow_observations m JOIN market_universe u ON u.isin=m.isin
+                WHERE u.asset_group='EQUITY' AND substr(u.isin,-1)='1'""").fetchone()[0]
+            require(size<=128*1024*1024,"FLOW_PAYLOAD_BUDGET")
         # Do not load discovery samples as verified observations.
         flow=bounded(db,"""SELECT m.isin,m.observed_at,m.trade_date,m.source,m.status,
             m.retail_buy_per_capita_irr,m.retail_sell_per_capita_irr,m.buyer_power,m.net_retail_money_irr,
