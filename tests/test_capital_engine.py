@@ -97,6 +97,9 @@ class CapitalTests(unittest.TestCase):
             self.assertEqual(r["symbols"]["DEMO00000004"]["opportunity_watch"]["status"],"NEW_OPPORTUNITY_WATCHLIST")
             self.assertEqual(r["symbols"]["DEMO00000005"]["opportunity_watch"]["observed_returns"],0)
             self.assertEqual(r["new_opportunity_watchlist"]["count"],2)
+            self.assertEqual(r["symbols"]["DEMO00000004"]["opportunity_intelligence"]["path"],"EMERGING_RESEARCH")
+            self.assertEqual(sum(r["opportunity_research"]["path_counts"].values()),5)
+            self.assertEqual(r["opportunity_lifecycle"]["status"],"BASELINE_ONLY")
             self.assertFalse(r["symbols"]["DEMO00000004"]["calendar_filter"]["passed"])
             self.assertFalse(r["symbols"]["DEMO00000004"]["opportunity_watch"]["actionable"])
             self.assertEqual(r["decision"],"NO_TRADE")
@@ -133,6 +136,33 @@ class CapitalTests(unittest.TestCase):
         self.assertTrue(all(x["status"]=="UNRESOLVED" for x in missing))
         r2=c.evaluate({22:{("EQUITY",1):{"A":samples,"B":missing}}},days)["horizons"]["22"]["groups"][0]
         self.assertGreater(r2["unresolved_rows"],0)
+
+    def test_opportunity_paths_and_liquidity(self):
+        o=capital.opportunities
+        rows=capital.validated_rows(raw_series(7),TODAY)
+        asof=rows[-1][0]
+        record=(NOW.isoformat(),100,101,5000000,asof,70)
+        r={"isin":"DEMO00000001","asset_group":"EQUITY","calendar_filter":{"passed":False},
+           "opportunity_watch":{"status":"NEW_OPPORTUNITY_WATCHLIST"}}
+        result=o.inspect(r,rows,asof,[x[0] for x in rows],record,NOW,capital.legacy.parse_date)
+        self.assertEqual(result["path"],"EMERGING_RESEARCH")
+        self.assertEqual(result["identity"],"PRIMARY_EQUITY_CANDIDATE")
+        self.assertEqual(result["liquidity"]["status"],"OBSERVED_SNAPSHOT_ONLY")
+        self.assertIsNone(result["momentum"]["returns_percent"]["20"])
+        self.assertIsNotNone(result["momentum"]["returns_percent"]["5"])
+        self.assertIsNone(result["entry_quality"]["ideal_entry_irr"])
+        self.assertFalse(result["actionable"])
+        self.assertEqual(result["decision"],"NO_TRADE")
+        stale=((NOW-dt.timedelta(days=2)).isoformat(),100,101,5000000,asof,70)
+        self.assertEqual(o.liquidity(stale,asof,NOW,capital.legacy.parse_date)["status"],"UNKNOWN")
+        self.assertEqual(o.classification("DEMO00000003","EQUITY"),"EQUITY_IDENTITY_REVIEW")
+        self.assertEqual(o.classification("DEMO00000001","UNCLASSIFIED_UNIT_18"),"OTHER_ASSET_IDENTITY_REVIEW")
+        r["calendar_filter"]["passed"]=True
+        self.assertEqual(o.inspect(r,rows,asof,[x[0] for x in rows],record,NOW,capital.legacy.parse_date)["path"],"ESTABLISHED_RESEARCH")
+        self.assertEqual(o.inspect(r,rows[:-1],asof,[x[0] for x in rows],record,NOW,capital.legacy.parse_date)["path"],"DATA_REVIEW")
+        old={"model_version":"0.3.0-research","decision":"NO_TRADE","symbols":{"A":{"opportunity_intelligence":{"path":"DATA_REVIEW"}}}}
+        self.assertEqual(o.transitions({"A":{"opportunity_intelligence":result}},old)["changes"][0]["after"],"EMERGING_RESEARCH")
+        self.assertEqual(o.transitions({},None)["status"],"BASELINE_ONLY")
 
     def test_capital_policy_cannot_approve(self):
         with tempfile.TemporaryDirectory() as tmp:
