@@ -97,8 +97,9 @@ def run(map_path,out,isin,budget,client,now,scheduled=False):
                     db.execute("UPDATE meta SET value=? WHERE key='as_of_iran_date'",(iran_date.isoformat(),))
                     db.execute("UPDATE meta SET value=? WHERE key='cutoff'",(s.cutoff(now).isoformat(),))
                 # Fail closed on old state, rather than silently using a stale identity map.
-                mp=json.loads(n.read_fixed(map_path))
-                require(hashlib.sha256(n.read_fixed(map_path)).hexdigest()==map_hash,"MAP_CHANGED")
+                raw=n.read_fixed(map_path)
+                require(hashlib.sha256(raw).hexdigest()==map_hash,"MAP_CHANGED")
+                mp=json.loads(raw)
                 exported=dt.datetime.fromisoformat(mp["market_export_at"])
                 catalog=dt.datetime.fromisoformat(mp["catalog_discovery_at"])
                 require(all(x.tzinfo is not None and 0<=(now-x).total_seconds()<=7*86400 for x in (exported,catalog)),"IDENTITY_MAP_REFRESH_REQUIRED")
