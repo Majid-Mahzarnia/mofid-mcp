@@ -1,0 +1,25 @@
+[Unit]
+Description=Invalidate unavailable ATLAS capital dashboard
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -B /opt/portfolio-capital-engine/production-src/portfolio-capital/dashboard/publish.py --invalidate
+StateDirectory=portfolio-capital-public
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=128M
+TimeoutStartSec=30s
+UMask=0077
