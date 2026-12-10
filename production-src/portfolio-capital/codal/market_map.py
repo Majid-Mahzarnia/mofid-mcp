@@ -15,7 +15,7 @@ import unicodedata
 import discovery as d
 import normalization_preflight as n
 
-VERSION="0.1.0-market-map"
+VERSION="0.1.1-market-map"
 FUNDS={"COMMODITY_FUND","EQUITY_FUND","FIXED_INCOME_FUND","FUND_OF_FUNDS","MIXED_FUND","REAL_ESTATE_FUND","SECTOR_FUND"}
 PILOT={"وبملت","شپنا","فملی","فولاد"}
 def norm(x):
@@ -37,10 +37,10 @@ def export(path,out):
 def candidate_catalog(companies,industries):
     require(isinstance(companies,list) and 1<=len(companies)<=20000,"COMPANIES_SCHEMA")
     require(isinstance(industries,list) and 1<=len(industries)<=1000,"INDUSTRIES_SCHEMA")
-    groups={}
+    groups=defaultdict(list)
     for x in industries:
-        require(isinstance(x,dict) and type(x.get("Id")) is int and public_text(x.get("Name")) and x["Id"] not in groups,"INDUSTRY_SCHEMA")
-        groups[x["Id"]]=x["Name"]
+        require(isinstance(x,dict) and type(x.get("Id")) is int and public_text(x.get("Name")) and norm(x["Name"]),"INDUSTRY_SCHEMA")
+        groups[x["Id"]].append(x["Name"])
     index=defaultdict(list);ids=Counter();invalid=Counter()
     for x in companies:
         require(isinstance(x,dict),"COMPANY_RECORD_SCHEMA")
@@ -53,7 +53,10 @@ def candidate_catalog(companies,industries):
         row={"catalog_id_source":ident,"symbol_source":symbol,"name_source":name,
              "industry_id_source":x.get("IG") if type(x.get("IG")) is int else None,
              "RT_source":d.safe_scalar(x.get("RT")),"st_source":d.safe_scalar(x.get("st")),"t_source":d.safe_scalar(x.get("t"))}
-        row["industry_name_source"]=groups.get(row["industry_id_source"])
+        labels=groups.get(row["industry_id_source"],[])
+        row["industry_name_source"]=labels[0] if len(labels)==1 else None
+        row["industry_candidates_source"]=labels
+        row["industry_status"]="UNIQUE_CATALOG_ID" if len(labels)==1 else "AMBIGUOUS_INDUSTRY_ID" if labels else "UNMAPPED_INDUSTRY_ID"
         index[norm(symbol)].append(row)
     return index,ids,groups,dict(invalid)
 def map_rows(rows,companies,industries):
@@ -80,7 +83,7 @@ def map_rows(rows,companies,industries):
         if identity=="PRIMARY_EQUITY_CANDIDATE" and primary[symbol]!=1:
             state="AMBIGUOUS_MARKET_PRIMARY";chosen=None
         ready=bool(chosen and identity=="PRIMARY_EQUITY_CANDIDATE" and chosen["industry_name_source"])
-        route="METADATA_DISCOVERY_PENDING" if ready else "FUND_MODEL_REQUIRED" if identity=="FUND_RESEARCH" else "IDENTITY_REVIEW"
+        route="METADATA_DISCOVERY_PENDING" if ready else "FUND_MODEL_REQUIRED" if identity=="FUND_RESEARCH" else "INDUSTRY_REVIEW" if chosen and identity=="PRIMARY_EQUITY_CANDIDATE" else "IDENTITY_REVIEW"
         item={**x,"identity":identity,"match_status":state,"catalog_candidate_count":len(options),
               "catalog_candidates":options[:20],"catalog_candidates_truncated":len(options)>20,
               "candidate":chosen,"collection_route":route,"official_isin_mapping_verified":False,
@@ -90,7 +93,11 @@ def map_rows(rows,companies,industries):
             "status":"PENDING_METADATA","priority":0 if symbol in PILOT else 1,
             "next_page":1,"complete_six_month_coverage":False,"request_count":0,"last_error":None})
     queue.sort(key=lambda a:(a["priority"],a["isin"]))
-    return result,queue,{"catalog_rows":len(companies),"industry_rows":len(groups),"catalog_invalid":invalid,
+    return result,queue,{"catalog_rows":len(companies),"industry_rows":len(industries),"industry_distinct_ids":len(groups),"industry_duplicate_ids":{str(k):v for k,v in sorted(groups.items()) if len(v)>1},
+        "catalog_unmapped_industry_ids":dict(Counter(str(x.get("IG")) for x in companies if type(x.get("IG")) is not int or x["IG"] not in groups)),
+        "catalog_ambiguous_industry_ids":dict(Counter(str(x.get("IG")) for x in companies if type(x.get("IG")) is int and len(groups.get(x["IG"],[]))>1)),
+        "primary_industry_status_counts":dict(Counter(x["candidate"]["industry_status"] for x in result if x["identity"]=="PRIMARY_EQUITY_CANDIDATE" and x["candidate"])),
+        "catalog_invalid":invalid,
         "catalog_duplicate_ids":sum(v>1 for v in ids.values()),"identity_counts":dict(Counter(x["identity"] for x in result)),
         "match_counts":dict(Counter(x["match_status"] for x in result)),
         "route_counts":dict(Counter(x["collection_route"] for x in result)),
