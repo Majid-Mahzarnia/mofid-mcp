@@ -198,16 +198,19 @@ def run(source,out,client,now):
             save_bytes(out/(stem+".html"),raw)
             x=extract(raw)
             d.write_new(out/(stem+".cells.json"),x)
-            result.update(status="HTML_STRUCTURE_EXTRACTED",bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),
+            result.update(status="HTML_STRUCTURE_EXTRACTED" if x["html_cell_count"] or x["embedded_json"] else "HTML_RECEIVED_STRUCTURE_EMPTY",bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),
               local_html=stem+".html",local_cells=stem+".cells.json",structure=structure(x))
             print("STATEMENT_STRUCTURE:",symbol,c["tracing_no"],len(raw),x["html_cell_count"],len(x["embedded_json"]),flush=True)
         except d.Stop as e:
             result["status"]="STOPPED";report["status"]="STOPPED_INCOMPLETE";report["stop_reason"]=str(e);break
     report["request_count"]=client.count
+    report["structure_counts"]=dict(Counter(x["status"] for x in report["samples"]))
+    if report["status"]=="PILOT_ONLY" and not report["structure_counts"].get("HTML_STRUCTURE_EXTRACTED"):
+        report["status"]="NO_EXTRACTABLE_STRUCTURE"
     d.write_new(out/"statement-pilot.json",report)
     print(json.dumps(report,ensure_ascii=False,allow_nan=False))
     print("CODAL_STATEMENT_PILOT:",report["status"])
-    return 2 if report["status"]=="STOPPED_INCOMPLETE" else 0
+    return 0 if report["status"]=="PILOT_ONLY" else 2
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--source",type=Path,required=True);p.add_argument("--output-dir",type=Path,required=True)
