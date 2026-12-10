@@ -24,7 +24,7 @@ from collections import Counter
 from contextlib import closing
 from zoneinfo import ZoneInfo
 
-VERSION = "0.2.0-research"
+VERSION = "0.3.0-research"
 SCHEMA_VERSION = "capital.1"
 TEHRAN = ZoneInfo("Asia/Tehran")
 ROOT = Path(__file__).resolve().parent
@@ -43,6 +43,7 @@ def local_module(name):
 validation=local_module("validation")
 policy=local_module("policy")
 cross=local_module("cross_sectional")
+opportunities=local_module("opportunities")
 
 WINDOWS = (240, 90, 60, 30, 20, 10, 5)
 HORIZONS = (5, 10, 15, 20, 22)
@@ -308,6 +309,15 @@ def load_market(path):
         # Aggregate only; never query private account or portfolio tables.
         available={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         sectors=dict(db.execute("SELECT isin,sector FROM instruments")) if "instruments" in available else {}
+        liquidity={}
+        if "market_snapshots" in available:
+            liquidity={row[0]:row[1:] for row in db.execute("""
+                SELECT m.isin,m.snapshot_time,m.closing_price,m.last_price,m.trade_value,m.last_trade_date,m.liquidity_percentile
+                FROM market_snapshots m
+                JOIN (SELECT isin,MAX(snapshot_time) AS stamp FROM market_snapshots GROUP BY isin) latest
+                ON m.isin=latest.isin AND m.snapshot_time=latest.stamp
+                JOIN market_universe u ON u.isin=m.isin
+            """)}
         inventory={}
         for table in ("financial_history","financial_cache","money_flow_observations","money_flow_symbol_samples","fund_nav_observations","market_snapshots","technical_indicators","trade_level_history"):
             inventory[table]=db.execute("SELECT COUNT(*) FROM "+table).fetchone()[0] if table in available else None
@@ -317,7 +327,7 @@ def load_market(path):
           WHERE c.adjusted=1 ORDER BY c.isin,c.candle_time""").fetchall()
         if len(rows)>MAX_ROWS:raise ValueError("ROW_BUDGET_EXCEEDED")
         db.rollback()
-    return universe,rows,counts,inventory,sectors
+    return universe,rows,counts,inventory,sectors,liquidity
 
 def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,quality,coverage_before_cutoff=False):
     result={"isin":isin,"symbol":symbol,"asset_group":group,"stored_candles":len(rows),
@@ -396,11 +406,11 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,qual
     result["reasons"]=reasons
     return result
 
-def analyze(db_path,snapshot_path,now,policy_config=None,progress=None):
+def analyze(db_path,snapshot_path,now,policy_config=None,progress=None,previous=None):
     if policy_config is None:policy_config=policy.load_policy()
     today=now.astimezone(TEHRAN).date()
     snap,quality=snapshot_info(snapshot_path,now)
-    universe,rows,counts,inventory,sectors=load_market(db_path)
+    universe,rows,counts,inventory,sectors,liquidity=load_market(db_path)
     if not universe:raise ValueError("EMPTY_UNIVERSE")
     digest=hashlib.sha256()
     groups={}
@@ -446,10 +456,11 @@ def analyze(db_path,snapshot_path,now,policy_config=None,progress=None):
         result=analyze_symbol(isin,symbol,group,scoped.get(isin,[]),asof,today,snap,policy_config,quality,isin in prior)
         result["stored_candles_total"]=len(groups.get(isin,[]))
         results[isin]=result
+        try:valid=validated_rows(scoped.get(isin,[]),today)
+        except (ValueError,TypeError,OverflowError,OSError):valid=[]
+        result["opportunity_intelligence"]=opportunities.inspect(result,valid,asof.isoformat(),common_calendar,liquidity.get(isin),now,legacy.parse_date)
         key=cross.group_key(group,sectors.get(isin),isin)
         if key is not None:
-            try:valid=validated_rows(scoped.get(isin,[]),today)
-            except (ValueError,TypeError,OverflowError,OSError):valid=[]
             feature_cache={}
             def cached_features(rows,i):
                 if i not in feature_cache:feature_cache[i]=features(rows,i)
@@ -458,6 +469,7 @@ def analyze(db_path,snapshot_path,now,policy_config=None,progress=None):
                 cohorts[h].setdefault(key,{})[isin]=cross.collect(valid,common_calendar,h,COSTS["HIGH_COST"],cached_features,net_return)
         if progress:progress(number,len(universe),isin,symbol,result)
     cohort_report=cross.evaluate(cohorts,common_calendar)
+    opportunity_report=opportunities.summarize(results,asof.isoformat())
     watch=[{"isin":x["isin"],"symbol":x["symbol"],**x["opportunity_watch"]} for x in results.values()
            if x.get("opportunity_watch",{}).get("status")=="NEW_OPPORTUNITY_WATCHLIST"]
     fingerprint=digest.hexdigest()
@@ -473,12 +485,16 @@ def analyze(db_path,snapshot_path,now,policy_config=None,progress=None):
           "evaluated_final_samples":sum(x["evaluated"] for x in folds),
           "unresolved_final_samples":sum(x["unresolved"] for x in folds),
           "unknown_training_final_samples":sum(x["unknown_training"] for x in folds)}
+    liquidity_hash=hashlib.sha256(json.dumps(liquidity,sort_keys=True,ensure_ascii=False,default=str).encode()).hexdigest()
     config_hash=hashlib.sha256(json.dumps({"policy":policy_config,"costs":COSTS,"max_history_months":6},sort_keys=True,allow_nan=False).encode()).hexdigest()
-    code_hash=hashlib.sha256(b"".join((ROOT/n).read_bytes() for n in ("engine.py","policy.py","validation.py","cross_sectional.py"))).hexdigest()
+    code_hash=hashlib.sha256(b"".join((ROOT/n).read_bytes() for n in ("engine.py","policy.py","validation.py","cross_sectional.py","opportunities.py"))).hexdigest()
     return {"schema_version":SCHEMA_VERSION,"model_version":VERSION,"generated_at":now.isoformat(),
        "configuration_fingerprint":config_hash,"model_source_sha256":code_hash,
        "history_scope":{"maximum_calendar_months":6,"from_date":cutoff.isoformat(),"through_date":asof.isoformat(),"calendar":"GREGORIAN_TEHRAN","legacy_history_unchanged":True},
        "cross_sectional_research":cohort_report,
+       "opportunity_research":opportunity_report,
+       "opportunity_lifecycle":opportunities.transitions(results,previous),
+       "liquidity_source_fingerprint":liquidity_hash,
        "new_opportunity_watchlist":{"status":"RESEARCH_ONLY","count":len(watch),"items":watch,"ranking_method":"NONE_NOT_BUY_SIGNALS"},
        "capital_protection":policy.gate(policy_config,quality,filter_pass>0),
        "temporal_proxy_validation_summary":validation_counts,
@@ -524,6 +540,7 @@ def main():
     parser.add_argument("--snapshot",type=Path,default=Path("/var/lib/portfolio-status/latest.json"))
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--policy",type=Path,default=None)
+    parser.add_argument("--previous",type=Path,default=None)
     args=parser.parse_args()
     # Only permit a new independent output name. Explicitly forbid replacement
     # of either input or the existing ATLAS report/database.
@@ -548,11 +565,18 @@ def main():
                 payload={"stage":"SYMBOL_SCREENING","processed":n,"total":total,"percent":round(n/total*100,2),"current_isin":isin,"current_symbol":symbol,"elapsed_seconds":round(elapsed,2),"symbols_per_second":round(n/max(elapsed,.001),2),"eta_screening_seconds":round(elapsed/n*(total-n),1),"counts":dict(counts)}
                 publish_progress({"status":"RUNNING",**payload})
                 print("CAPITAL_PROGRESS: "+json.dumps(payload,ensure_ascii=False),flush=True)
-        report=analyze(args.db,args.snapshot,now,policy.load_policy(args.policy),progress)
+        previous=None
+        if args.previous:
+            if args.previous.resolve()==target or args.previous.name!="capital-latest.json" or args.previous.stat().st_size>MAX_REPORT_BYTES:
+                raise ValueError("INVALID_PREVIOUS_REPORT")
+            previous=json.loads(args.previous.read_text())
+            stamp=dt.datetime.fromisoformat(previous["generated_at"])
+            if not stamp.tzinfo or stamp>=now:raise ValueError("INVALID_PREVIOUS_TIME")
+        report=analyze(args.db,args.snapshot,now,policy.load_policy(args.policy),progress,previous)
         report["duration_seconds"]=rounded(time.monotonic()-start)
         atomic_write(target,report)
         publish_progress({"stage":"REPORT_PUBLISHED","status":"COMPLETED","percent":100,"decision":report["decision"],"watchlist_count":report["new_opportunity_watchlist"]["count"]})
-        print(json.dumps({k:v for k,v in report.items() if k not in ("symbols","cross_sectional_research","new_opportunity_watchlist")},ensure_ascii=False,allow_nan=False))
+        print(json.dumps({k:v for k,v in report.items() if k not in ("symbols","cross_sectional_research","new_opportunity_watchlist","opportunity_research","opportunity_lifecycle")},ensure_ascii=False,allow_nan=False))
     except Exception as e:
         # Fail closed; do not retain a misleading success as current. No secret
         # exception details in output. The original source databases are untouched.
