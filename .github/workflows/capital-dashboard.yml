@@ -5,6 +5,7 @@ on:
     paths:
       - 'production-src/portfolio-capital/dashboard/**'
       - 'tests/test_capital_dashboard.py'
+      - 'production-src/portfolio-capital/scheduler/**'
       - '.github/workflows/capital-dashboard.yml'
   workflow_dispatch:
 permissions:
@@ -27,6 +28,9 @@ jobs:
           node --check "$RUNNER_TEMP/capital-source/app.js"
           python3 -m py_compile "$RUNNER_TEMP/capital-source/server.py"
           git diff --exit-code -- control-center/one-click-install.sh
+          bash -n production-src/portfolio-capital/scheduler/install-existing.sh
+          systemd-analyze verify production-src/portfolio-capital/scheduler/*.service production-src/portfolio-capital/scheduler/*.timer
+          echo CAPITAL_SCHEDULER_UNIT_SYNTAX: PASS
       - name: Install isolated browser test dependencies
         run: |
           sudo apt-get update
