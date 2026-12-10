@@ -1,0 +1,307 @@
+"""ATLAS Capital read-only MCP extension, independent of legacy tools.
+
+Only the root-owned allowlisted dashboard snapshot is read. The two portfolio
+tools use the already authorized cached broker report, never a refresh, login,
+private research file, trading operation, or caller-selected filesystem path.
+"""
+import datetime as dt
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import unicodedata
+from collections import Counter
+
+VERSION="0.1.0"
+SUMMARY=Path("/var/lib/portfolio-capital-public/latest.json")
+MAX_BYTES=8*1024*1024
+MAX_AGE=3600
+ISIN=re.compile(r"[A-Z0-9]{12}\Z")
+PATHS=("ESTABLISHED_RESEARCH","EMERGING_RESEARCH","CURRENT_HISTORY_REVIEW","DATA_REVIEW")
+IDENTITIES=("PRIMARY_EQUITY_CANDIDATE","FUND_RESEARCH","EQUITY_IDENTITY_REVIEW","OTHER_ASSET_IDENTITY_REVIEW")
+HORIZONS=(5,10,15,20,22)
+ROW_FIELDS=("isin","symbol","asset_group","path","identity","current","return_1","return_5","return_20","positive_3m","observations_3m","observed_bars","volume_ratio_20","drawdown_percent","liquidity_status","trade_value_irr","missing_observed_market_dates","warnings")
+TOOLS=("get_capital_status","get_capital_opportunities","get_capital_symbol_research",
+       "get_capital_return_statistics","get_capital_monthly_probability","get_capital_risk",
+       "get_capital_entry_exit","get_capital_market_regime","get_capital_validation",
+       "get_capital_portfolio_protection","get_capital_replacement")
+
+def num(x):
+    return type(x) in (int,float) and math.isfinite(x)
+
+def normalize(x):
+    return unicodedata.normalize("NFKC",x).replace("ي","ی").replace("ك","ک").replace("\u200c","").replace(" ","").strip().upper()
+
+def base(status="RESEARCH_ONLY"):
+    return {"status":status,"extension_version":VERSION,"validation_status":"RESEARCH_ONLY",
+            "decision":"NO_TRADE","forecast_status":"UNKNOWN","strategy_approved":False,
+            "trade_actions_available":False,"live_quote_verified":False}
+
+def read_summary(path=SUMMARY,now=None,required_uid=0):
+    """Fixed path in production; alternate arguments only for local tests."""
+    now=now or dt.datetime.now(dt.timezone.utc)
+    try:
+        # Directory is part of the trust boundary, not the private engine state.
+        parent=path.parent.lstat()
+        if not stat.S_ISDIR(parent.st_mode) or parent.st_uid!=required_uid or parent.st_mode&0o022:
+            return None,"UNSAFE_SOURCE_DIRECTORY"
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as f:
+            s=os.fstat(f.fileno())
+            if not stat.S_ISREG(s.st_mode) or s.st_uid!=required_uid or s.st_mode&0o022 or not 0<s.st_size<=MAX_BYTES:
+                return None,"UNSAFE_SOURCE_FILE"
+            raw=f.read(MAX_BYTES+1)
+        if len(raw)>MAX_BYTES:return None,"SOURCE_TOO_LARGE"
+        d=json.loads(raw)
+        if not isinstance(d,dict) or d.get("schema_version")!="capital.dashboard.1":
+            return None,"UNSUPPORTED_SCHEMA"
+        if d.get("status")!="RESEARCH_ONLY":return None,"RESEARCH_UNAVAILABLE"
+        if (d.get("model_version")!="0.3.0-research" or d.get("decision")!="NO_TRADE"
+            or d.get("forecast_status")!="UNKNOWN" or d.get("trade_actions_available") is not False):
+            return None,"UNSUPPORTED_RESEARCH_STATE"
+        generated=dt.datetime.fromisoformat(d["generated_at"])
+        published=dt.datetime.fromisoformat(d["published_at"])
+        age=(now-generated).total_seconds()
+        if not 0<=age<=MAX_AGE:return None,"STALE_RESEARCH"
+        if not generated<=published<=now:return None,"INVALID_PUBLICATION_TIME"
+        source=dt.date.fromisoformat(d["source_date"])
+        # Snapshot computation freshness is separate from completed price date.
+        if source>now.astimezone(dt.timezone(dt.timedelta(hours=3,minutes=30))).date():
+            return None,"INVALID_SOURCE_DATE"
+        rows=d.get("rows")
+        if not isinstance(rows,list) or not 1<=len(rows)<=10000 or len(rows)!=d.get("universe"):
+            return None,"INVALID_UNIVERSE"
+        seen=set()
+        for r in rows:
+            if (not isinstance(r,dict) or not isinstance(r.get("isin"),str) or not ISIN.fullmatch(r["isin"])
+                or r["isin"] in seen or r.get("path") not in PATHS or r.get("identity") not in IDENTITIES
+                or r.get("actionable") is not False or r.get("forecast_status")!="UNKNOWN"):
+                return None,"INVALID_SYMBOL_RECORD"
+            if r.get("symbol") is not None and not isinstance(r["symbol"],str):return None,"INVALID_SYMBOL_RECORD"
+            for k in ("return_1","return_5","return_20","positive_3m","observations_3m","observed_bars","volume_ratio_20","drawdown_percent","trade_value_irr","missing_observed_market_dates"):
+                if r.get(k) is not None and not num(r[k]):return None,"INVALID_NUMERIC_FIELD"
+            seen.add(r["isin"])
+        return d,"RESEARCH_ONLY"
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+        return None,"RESEARCH_UNAVAILABLE"
+
+def meta(d):
+    return {**base(),"model_version":d["model_version"],"generated_at":d["generated_at"],
+            "published_at":d["published_at"],"source_date":d["source_date"],
+            "market_data_age_calendar_days":(dt.datetime.now(dt.timezone(dt.timedelta(hours=3,minutes=30))).date()-dt.date.fromisoformat(d["source_date"])).days,
+            "source_mode":"ROOT_OWNED_SANITIZED_MARKET_SNAPSHOT",
+            "history_cap_calendar_months":6}
+
+def row_view(r):
+    # No arbitrary fields are passed through to MCP.
+    return {**{k:r.get(k) for k in ROW_FIELDS},"forecast_status":"UNKNOWN","actionable":False}
+
+def resolve(d,symbol):
+    if not isinstance(symbol,str) or not 1<=len(symbol.strip())<=64 or not normalize(symbol):
+        return None,{"status":"INVALID_SYMBOL"}
+    q=normalize(symbol)
+    exact=[r for r in d["rows"] if r["isin"]==q]
+    matches=exact or [r for r in d["rows"] if normalize(r.get("symbol") or "")==q]
+    if not matches:return None,{"status":"NOT_FOUND"}
+    if len(matches)!=1:
+        return None,{"status":"AMBIGUOUS_SYMBOL","match_count":len(matches),
+                     "matches":[{k:r.get(k) for k in ("isin","symbol","asset_group")} for r in matches[:10]]}
+    return matches[0],None
+
+def selected(d,symbol):
+    r,error=resolve(d,symbol)
+    return r,{**meta(d),**(error or {})}
+
+def observed_returns(r):
+    return {"basis":"ADJUSTED_CLOSE_OBSERVED_POSITIVE_VOLUME_BARS",
+            "returns_percent":{"1":r.get("return_1"),"5":r.get("return_5"),"20":r.get("return_20")},
+            "positive_3m_observed_percent":r.get("positive_3m"),
+            "positive_3m_observations":r.get("observations_3m"),
+            "three_month_filter_confirmed":r.get("path")=="ESTABLISHED_RESEARCH",
+            "observed_bars":r.get("observed_bars"),"observed_missing_dates":r.get("missing_observed_market_dates"),
+            "full_window_statistics_status":"NOT_EXPORTED_IN_DASHBOARD_SNAPSHOT",
+            "is_forecast":False}
+
+def historical_risk(r):
+    return {"historical_drawdown_percent":r.get("drawdown_percent"),
+            "drawdown_scope":"AVAILABLE_HISTORY_WITHIN_SIX_MONTHS",
+            "future_loss_probability_percent":None,"future_loss_above_1_percent_probability":None,
+            "future_var95_percent":None,"future_expected_shortfall95_percent":None,
+            "loss_limit_percent":1.0,"loss_limit_guaranteed":False,
+            "executable_liquidity_verified":False,"risk_of_capital_impairment":"UNKNOWN"}
+
+def monthly(r,horizon):
+    return {"isin":r["isin"],"symbol":r.get("symbol"),"horizon_observations":horizon,
+            "probability_positive_net_percent":None,"probability_profit_above_10_percent":None,
+            "probability_any_loss_percent":None,"probability_loss_above_1_percent":None,
+            "expected_net_return_percent":None,"independent_holdout_verified":False,
+            "calibration_verified":False,"execution_verified":False,"forecast_status":"UNKNOWN",
+            "reason":"NO_VALIDATED_EXECUTABLE_FORECAST"}
+
+def validation_view(d):
+    out={}
+    for h in HORIZONS:
+        v=d.get("validation",{}).get(str(h),{})
+        out[str(h)]={k:v.get(k) if num(v.get(k)) else None for k in ("time_blocks","resolved_rows","unresolved_rows")}
+        out[str(h)]["forecast"]="UNKNOWN"
+    return out
+
+def opportunity_page(d,path,identity,limit,offset,sort_by):
+    if (path not in ("ALL",*PATHS) or identity not in ("ALL",*IDENTITIES) or
+        type(limit) is not int or not 1<=limit<=50 or type(offset) is not int or not 0<=offset<=10000
+        or sort_by not in ("ISIN","RETURN_5","TRADE_VALUE","OBSERVED_BARS")):
+        return {**meta(d),"status":"INVALID_FILTER"}
+    rows=[r for r in d["rows"] if (path=="ALL" or r["path"]==path) and (identity=="ALL" or r["identity"]==identity)]
+    k={"RETURN_5":"return_5","TRADE_VALUE":"trade_value_irr","OBSERVED_BARS":"observed_bars"}.get(sort_by)
+    rows.sort(key=lambda r:(0,-r[k],r["isin"]) if k and num(r.get(k)) else (1,0,r["isin"]))
+    return {**meta(d),"total":len(rows),"offset":offset,"limit":limit,
+            "next_offset":offset+limit if offset+limit<len(rows) else None,"sort_by":sort_by,
+            "ranking_is_historical_only":True,"items":[row_view(r) for r in rows[offset:offset+limit]]}
+
+def portfolio_view(d,browser_request,analyze_portfolio):
+    # Same existing MCP account authorization and cached read command.
+    try:
+        report=browser_request("mofid_report")
+        a=analyze_portfolio(report)
+        if a.get("status")!="OK":return {**meta(d),"status":a.get("status","PORTFOLIO_UNAVAILABLE"),"holding_count":None,"action":"WAIT_FOR_CONFIRMATION","holdings":[]}
+        holdings=a["holdings"]
+        if len(holdings)>200:return {**meta(d),"status":"PORTFOLIO_LIMIT","action":"WAIT_FOR_CONFIRMATION","holdings":[]}
+        result=[]
+        for h in holdings:
+            r,error=resolve(d,h.get("symbol"))
+            result.append({"symbol":h.get("symbol"),"quantity":h.get("quantity"),
+                 "cached_price_irr":h.get("price_irr"),"market_value_irr":h.get("market_value_irr"),
+                 "weight_percent":h.get("weight_percent"),"reported_unrealized_profit_irr":h.get("unrealized_profit_irr"),
+                 "concentration_warning":h.get("concentration_warning"),
+                 "match_status":error["status"] if error else "EXACT_NORMALIZED_SYMBOL",
+                 "research":row_view(r) if r else None,"risk":historical_risk(r) if r else None,
+                 "probability_of_losing_current_profit":None,"exit_price_irr":None,"action":"WAIT_FOR_CONFIRMATION"})
+        return {**meta(d),"portfolio_generated_at":a["generated_at"],"portfolio_age_seconds":a["age_seconds"],
+                "currency":"IRR","holding_count":len(result),"holdings":result,
+                "cash_verified":False,"portfolio_loss_probability_percent":None,
+                "portfolio_expected_shortfall_percent":None,"action":"WAIT_FOR_CONFIRMATION","orders":[]}
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError,OSError):
+        return {**meta(d),"status":"PORTFOLIO_UNAVAILABLE","action":"WAIT_FOR_CONFIRMATION","holdings":[]}
+
+def register_capital_tools(mcp,browser_request,audited,analyze_portfolio):
+    # Use the same registration and audit mechanism as the existing service.
+    # The functions never mutate source files, initiate a scan, or execute orders.
+    from mcp.types import ToolAnnotations
+    annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False,idempotentHint=True,openWorldHint=False)
+    def load():
+        d,status=read_summary(SUMMARY)
+        return d,base(status)
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_status() -> dict:
+        """Return capital research publication, coverage, lifecycle, and NO_TRADE status. Not live market quotes or process telemetry."""
+        d,b=load()
+        if d is None:return b
+        return {**meta(d),"universe":d["universe"],"paths":dict(Counter(r["path"] for r in d["rows"])),
+                "identities":dict(Counter(r["identity"] for r in d["rows"])),
+                "liquidity":dict(Counter(r.get("liquidity_status") for r in d["rows"])),
+                "lifecycle":{k:d.get("lifecycle",{}).get(k) for k in ("status","change_count")},
+                "scheduler_live_progress":"NOT_EXPORTED","official_market_regime":"UNKNOWN"}
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_opportunities(path: str="ALL",identity: str="ALL",limit: int=20,offset: int=0,sort_by: str="RETURN_5") -> dict:
+        """Browse all screened public symbols, including one-bar and emerging symbols. Paths: ALL, ESTABLISHED_RESEARCH, EMERGING_RESEARCH, CURRENT_HISTORY_REVIEW, DATA_REVIEW. Identities: ALL, PRIMARY_EQUITY_CANDIDATE, FUND_RESEARCH, EQUITY_IDENTITY_REVIEW, OTHER_ASSET_IDENTITY_REVIEW. Sort: ISIN, RETURN_5, TRADE_VALUE, OBSERVED_BARS. Up to 50 rows; descriptive only."""
+        d,b=load()
+        return opportunity_page(d,path,identity,limit,offset,sort_by) if d is not None else b
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_symbol_research(symbol: str) -> dict:
+        """Find exact Persian symbol or ISIN; return published opportunity and historical evidence, with limitations."""
+        d,b=load()
+        if d is None:return b
+        r,m=selected(d,symbol)
+        return {**m,"research":row_view(r),"risk":historical_risk(r)} if r else m
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_return_statistics(symbol: str) -> dict:
+        """Read published 1/5/20 observed-bar adjusted returns and observed three-month positive-day fraction; full statistics are not exported yet."""
+        d,b=load()
+        if d is None:return b
+        r,m=selected(d,symbol)
+        return {**m,"isin":r["isin"],"symbol":r.get("symbol"),"statistics":observed_returns(r)} if r else m
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_monthly_probability(symbol: str,horizon: int=22) -> dict:
+        """Read forecast approval and evidence status for 5/10/15/20/22 observations. Returns null probabilities until calibrated execution validation exists."""
+        if type(horizon) is not int or horizon not in HORIZONS:return base("INVALID_HORIZON")
+        d,b=load()
+        if d is None:return b
+        r,m=selected(d,symbol)
+        return {**m,**monthly(r,horizon),"validation_aggregate":validation_view(d)[str(horizon)]} if r else m
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_risk(symbol: str) -> dict:
+        """Return observed historical drawdown and risk limitations. No future VaR, ES, or guaranteed stop."""
+        d,b=load()
+        if d is None:return b
+        r,m=selected(d,symbol)
+        return {**m,"isin":r["isin"],"symbol":r.get("symbol"),"risk":historical_risk(r),"warnings":r.get("warnings",[])} if r else m
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_entry_exit(symbol: str) -> dict:
+        """Return published liquidity observations and entry/exit validation status; no executable order levels or quantities."""
+        d,b=load()
+        if d is None:return b
+        r,m=selected(d,symbol)
+        if not r:return m
+        return {**m,"isin":r["isin"],"symbol":r.get("symbol"),"liquidity_status":r.get("liquidity_status"),
+                "trade_value_irr":r.get("trade_value_irr"),"volume_ratio_20":r.get("volume_ratio_20"),
+                "ideal_entry_irr":None,"maximum_entry_irr":None,"stop_loss_irr":None,"target_irr":None,
+                "execution_status":"UNKNOWN","orders":[],"warnings":r.get("warnings",[])}
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_market_regime() -> dict:
+        """Return official regime availability and coverage of the published research universe. Counts are not an official index or market breadth."""
+        d,b=load()
+        if d is None:return b
+        return {**meta(d),"market_regime":"UNKNOWN","official_benchmark_verified":False,
+                "research_path_counts":dict(Counter(r["path"] for r in d["rows"])),
+                "reason":"OFFICIAL_MARKET_REGIME_NOT_VALIDATED"}
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_validation() -> dict:
+        """Return descriptive common time-block counts, resolved/unresolved historical rows, and validation status; no independent holdout or approved strategy."""
+        d,b=load()
+        if d is None:return b
+        return {**meta(d),"horizons":validation_view(d),"independent_holdout_verified":False,
+                "calibration_verified":False,"execution_verified":False,"fitted_forecast_available":False,
+                "cross_symbol_dependence":"SHARED_MARKET_TIME_BLOCKS_NOT_INDEPENDENT"}
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_portfolio_protection() -> dict:
+        """Read existing authorized cached portfolio, match exact symbols to public capital research, disclose concentration and unknown exit/loss risk. Never refresh or trade."""
+        d,b=load()
+        return portfolio_view(d,browser_request,analyze_portfolio) if d is not None else b
+
+    @mcp.tool(annotations=annotations)
+    @audited
+    def get_capital_replacement(holding_symbol: str,candidate_symbol: str) -> dict:
+        """Compare two exact public research symbols descriptively; no holding ownership, executable cost, correlation-adjusted benefit, or replacement approval inferred."""
+        d,b=load()
+        if d is None:return b
+        a,m=selected(d,holding_symbol)
+        if not a:return m
+        c,n=selected(d,candidate_symbol)
+        if not c:return n
+        if a["isin"]==c["isin"]:return {**meta(d),"status":"SAME_SYMBOL"}
+        return {**meta(d),"holding_symbol_research":row_view(a),"candidate_symbol_research":row_view(c),
+                "holding_ownership_verified":False,"net_replacement_benefit_irr":None,
+                "correlation_verified":False,"replacement_status":"INSUFFICIENT_EVIDENCE",
+                "action":"WAIT_FOR_CONFIRMATION","replacement_candidates":[],"orders":[]}
