@@ -1,0 +1,26 @@
+name: Capital Codal discovery acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'production-src/portfolio-capital/codal/**'
+      - 'tests/test_capital_codal.py'
+      - '.github/workflows/capital-codal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  discovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Preserve operational source
+        run: |
+          git diff --exit-code 3e78d6ae7386ed04bf36fde141f5baf7425effe3 HEAD -- production-src/portfolio-mcp production-src/portfolio-status production-src/mofid-agent production-src/portfolio-research production-src/portfolio-capital/engine.py production-src/portfolio-capital/dashboard production-src/portfolio-capital/mcp production-src/portfolio-capital/scheduler database control-center/one-click-install.sh
+          bash -n production-src/portfolio-capital/codal/audit-live.sh
+          python3 -m py_compile production-src/portfolio-capital/codal/discovery.py
+      - name: Test bounded discovery and fail-closed behavior with synthetic data
+        run: python3 tests/test_capital_codal.py -v
