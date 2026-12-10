@@ -11,8 +11,8 @@ clear
 (
 set -Eeuo pipefail
 cd /root
-curl -fL --retry 3 "https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/3ff4d77ddfc47ce6bcc00a10944a990b5c7e2147/control-center/one-click-install.sh" -o portfolio-control-center-install.sh
-echo "f07d222f134ea0a820e15dc0032986718793aef1c0cd2a1d7c9c87fd7b19b103  portfolio-control-center-install.sh" | sha256sum -c -
+curl -fL --retry 3 "https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/864ac7cdd014a3c79c03b65b18c8901a1b611a5b/control-center/one-click-install.sh" -o portfolio-control-center-install.sh
+echo "db2b8f2cf5bdd6f93705364e74aeba4034dbedba33d0580b9e7c126e74dfc644  portfolio-control-center-install.sh" | sha256sum -c -
 chmod 700 portfolio-control-center-install.sh
 bash -n portfolio-control-center-install.sh
 bash portfolio-control-center-install.sh
@@ -52,3 +52,7 @@ bash portfolio-control-center-install.sh --extract /root/control-center-source
 ## Recover an interrupted initial administrator enrollment
 
 Only if the old Auth Web is still active, no new Control Center units exist, the core auth origin is unchanged, and the UI has no users, rerun the updated installer as `CC_RECOVER_PRE_ENROLL=1 bash portfolio-control-center-install.sh`. The installer checks these conditions and moves the partial UI files, configuration, state, logs and backups to a new root-only recovery directory. Do not use this mode to upgrade a working Control Center. This recovery path must be verified on the real host.
+
+## Agent deployment acceptance — 2026-12-10
+
+The Nginx gateway required explicit FastCGI, uWSGI and SCGI temporary paths inside its writable runtime directory under `ProtectSystem=strict`. The fix passed the real systemd sandbox test, local HTTPS certificate verification, login/RBAC and IPC acceptance on Agent. All four Control Center units were enabled and active, and the original Auth Web was disabled after migration. The same fix is incorporated in the installer linked above. This does not establish external reachability or real Mofid login/OTP acceptance. A clean-host full installation of this corrected installer remains unverified.
