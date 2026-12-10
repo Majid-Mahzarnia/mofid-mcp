@@ -1,0 +1,67 @@
+name: Publish ATLAS v3.0.0-rc.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-atlas-3.0.0-rc.1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: atlas-release-3.0.0-rc.1
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'Majid-Mahzarnia/mofid-mcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      TAG: v3.0.0-rc.1
+      TARGET: 64a100ae73daea1225345e43d6932879831fbcd9
+      REPO: Majid-Mahzarnia/mofid-mcp
+    steps:
+      - name: Fetch and verify exact accepted source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --no-checkout https://github.com/"$REPO".git release-src
+          git -C release-src checkout --detach "$TARGET"
+          test "$(git -C release-src rev-parse HEAD)" = "$TARGET"
+          test "$(cat release-src/control-center/VERSION)" = "${TAG#v}"
+          echo '501e70f1a7a33bd7187b2049369345bc91d7bdbad705609e221287296ac2b667  release-src/control-center/one-click-install.sh' | sha256sum -c -
+          bash -n release-src/one-click-install.sh
+          bash -n release-src/control-center/one-click-install.sh
+      - name: Run isolated release self-tests
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y python3-cryptography
+          command -v node
+          PATH=/usr/bin:/bin:$PATH bash release-src/control-center/one-click-install.sh --self-test
+      - name: Package complete tracked source and installers
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p dist
+          cp release-src/one-click-install.sh dist/one-click-install.sh
+          cp release-src/control-center/one-click-install.sh dist/portfolio-atlas.sh
+          git -C release-src archive --format=tar --prefix="mofid-mcp-${TAG#v}/" "$TARGET" | gzip -n > "dist/mofid-mcp-$TAG.tar.gz"
+          bash release-src/control-center/one-click-install.sh --extract "$PWD/atlas-readable"
+          tar -czf "dist/atlas-ui-source-$TAG.tar.gz" -C atlas-readable .
+          (cd dist && sha256sum one-click-install.sh portfolio-atlas.sh "mofid-mcp-$TAG.tar.gz" "atlas-ui-source-$TAG.tar.gz" > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish immutable pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release already exists; refusing overwrite"
+            exit 1
+          fi
+          if [[ -n $(git -C release-src ls-remote --tags origin "refs/tags/$TAG") ]]; then
+            echo "Tag already exists; refusing overwrite"
+            exit 1
+          fi
+          gh release create "$TAG" dist/one-click-install.sh dist/portfolio-atlas.sh "dist/mofid-mcp-$TAG.tar.gz" "dist/atlas-ui-source-$TAG.tar.gz" dist/SHA256SUMS --repo "$REPO" --target "$TARGET" --title "Portfolio Monitor ATLAS $TAG" --prerelease --notes-file release-src/docs/RELEASE_3.0.0-rc.1.md
+          gh release view "$TAG" --repo "$REPO" --json tagName,isPrerelease,isDraft,url,assets
