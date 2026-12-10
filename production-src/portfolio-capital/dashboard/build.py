@@ -20,7 +20,7 @@ def build(base):
         name,n,body=m.groups()
         if name=="server.py":
             body=once(body,"def db():",(HERE/"server_fragment.py").read_text()+"\ndef db():")
-            body=once(body,"   if path=='/api/live-scanner':","   if path=='/api/capital-dashboard':return self.send(200,capital_dashboard())\n   if path=='/api/live-scanner':")
+            body=once(body,"   if path=='/api/live-scanner':","   if path=='/api/capital-dashboard':\n    if not rate('capital:'+u['name'],30,60):return self.fail(429,'Research request limit')\n    d=capital_dashboard()\n    if q.get('compact',['0'])[0]=='1':d={k:v for k,v in d.items() if k!='rows'}\n    return self.send(200,d)\n   if path=='/api/live-scanner':")
             found.append(name)
         elif name=="app.js":
             body=once(body,"const pages={overview:", "const pages={capital_safety:['حفاظت سرمایه','Capital protection'],capital_established:['فرصت‌های باسابقه','Established opportunities'],capital_emerging:['فرصت‌های نوظهور','Emerging opportunities'],capital_liquidity:['نقدشوندگی و ورود','Liquidity & entry'],capital_validation:['اعتبارسنجی سود ماهانه','Monthly validation'],overview:")
@@ -33,6 +33,10 @@ def build(base):
         return "cat > "+name+" <<'CC_EMBED_"+n+"_END'\n"+body+"CC_EMBED_"+n+"_END"
     output=pattern.sub(change,src)
     if sorted(found)!=["app.js","server.py"]:raise ValueError("MISSING_EMBEDDED_SOURCES")
+    # Require the normal authenticated endpoint and a fresh published market
+    # summary during the existing upgrade acceptance/rollback transaction.
+    output=once(output," assert req('GET','/api/market-map')[0]==401"," assert req('GET','/api/market-map')[0]==401\n assert req('GET','/api/capital-dashboard')[0]==401")
+    output=once(output," assert req('GET','/api/overview',cookie=cookie)[0]==200"," assert req('GET','/api/overview',cookie=cookie)[0]==200\n status,cap,_=req('GET','/api/capital-dashboard?compact=1',cookie=cookie);assert status==200 and cap.get('status')=='RESEARCH_ONLY' and cap.get('decision')=='NO_TRADE' and cap.get('forecast_status')=='UNKNOWN' and cap.get('universe',0)>0 and 'rows' not in cap;print('ATLAS_CAPITAL_DASHBOARD_HTTPS_RBAC: PASS',cap['universe'])")
     return output.encode()
 def main():
     p=argparse.ArgumentParser()
