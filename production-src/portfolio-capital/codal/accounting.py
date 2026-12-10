@@ -155,8 +155,10 @@ def ratios(facts,checks,industry):
     else:missing.append("cash_quality_ratios")
     return result,missing
 
-def analyze_issuer(symbol,sheets,published):
-    trace,issuer,industry,scope=ISSUERS[symbol];mapping=BANK if industry=="BANK" else IND
+def analyze_issuer(symbol,sheets,published,issuer_spec=None):
+    trace,issuer,industry,scope=ISSUERS[symbol] if issuer_spec is None else issuer_spec
+    require(industry in ("BANK","REFINING","METALS","INDUSTRIAL_TEMPLATE_RESEARCH"),"INDUSTRY_MODEL_UNSUPPORTED")
+    mapping=BANK if industry=="BANK" else IND
     facts={};warnings=[];evidence=[];checks=[]
     for x in sheets:
         require(x["tracing_no"]==trace,"TRACE_MISMATCH")
