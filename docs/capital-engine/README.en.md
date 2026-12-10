@@ -5,6 +5,18 @@
 **Version 0.1.0-research / schema capital.1.** Independent research addition on main. The existing ATLAS v3.0.0-rc.1 release, installer, MCP tools, dashboard, ranking, services and databases are unchanged. This is not a live trading model, calibrated forecast, or release approval.
 
 
+
+## Current research build: 0.3.0 — Opportunity Intelligence and dashboard
+
+The six-month scope and independent three-month 55% filter remain in force. Every universe member, including instruments with only one completed bar, is screened. Opportunity paths are ESTABLISHED_RESEARCH, EMERGING_RESEARCH, CURRENT_HISTORY_REVIEW and DATA_REVIEW. Primary equity identity is inferred, not official; funds, secondary equity identity and other assets are separated in summaries. Observed momentum, prior price ranges, volume and timestamp-checked stored trade value are descriptive evidence only. No raw execution price, calibrated probability or verified market regime is implied.
+
+An independent dashboard overlay is built from the SHA256-pinned ATLAS v3.0.0-rc.1 installer, which is not overwritten. New views: capital protection (including historical return/drawdown scatter), established/emerging research, liquidity and entry, and monthly validation. The overview's first section presents up to five positive five-observation historical returns per path and primary-equity/fund group with current bars and no observed date gaps. This is a descriptive sorting choice, not a buy or capital-safety ranking. All other instruments remain accessible through research data and the existing search. The existing Statistical Ranking formula, chart selection and display are unchanged.
+
+The authenticated read-only API uses a bounded root-owned sanitized public-market summary; it does not read or publish the private portfolio report. Unavailable or stale reports suppress the top lists. The overlay's existing-host upgrade acceptance includes the new HTTPS endpoint and RBAC, and the original installer rollback is retained. The candidate scheduler uses independent systemd services, one CPU, memory caps, read-only market access, atomic publication and failure invalidation. It runs five minutes after the preceding cycle completes. The lifecycle records observed path changes, not actual listing or trade events.
+
+On an existing Agent, first run audit-live.sh on a pinned clean checkout. Only after successful live audit and CI, run scheduler/install-existing.sh with the exact new audit capital-latest.json path. The installer refuses pre-existing independent directories or modified original UI sources, verifies the audit model fingerprint, prepares the new services, obtains consent, verifies publication, then runs the existing backed-up overlay upgrade and enables the timer. Existing core/MCP/tunnel/database files are unchanged. New files are retained for diagnosis if installation fails; do not retry blindly. No fresh-host deployment, live scheduler acceptance, MCP capital tool integration, or validated strategy approval is claimed until tested. No automatic order submission.
+
+
 ## Current research build: 0.2.0
 
 The user's revised scope limits the new engine to **at most six Gregorian calendar months** through the latest valid completed stored date. The legacy ATLAS engine and its full history are unchanged. In the new report, the "all" window means all available observations within this cap; longer session windows may be insufficient. Older observations are read only for inventory/fingerprint and coverage provenance, not used as model price features or outcomes.
