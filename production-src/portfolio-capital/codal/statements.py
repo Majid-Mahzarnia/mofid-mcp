@@ -84,11 +84,14 @@ def select(rows,symbol,now):
 class Page(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.tables=[];self.table=None;self.row=None;self.cell=None;self.cells=0
+        self.tables=[];self.table=None;self.row=None;self.cell=None;self.cells=0;self.stack=[]
         self.options=[];self.option=None;self.scripts=[];self.script=None
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
-        if tag=="table" and self.table is None:self.table={"id":a.get("id"),"rows":[]}
+        if tag=="table":
+            if len(self.stack)>=32:raise d.Stop("TABLE_NESTING_BUDGET")
+            self.stack.append((self.table,self.row,self.cell))
+            self.table={"id":a.get("id"),"rows":[]};self.row=None;self.cell=None
         if tag=="tr" and self.table is not None:self.row=[]
         if tag in ("td","th") and self.row is not None:self.cell={"tag":tag,"text":"","rowspan":a.get("rowspan"),"colspan":a.get("colspan"),"id":a.get("id")}
         if tag=="option":self.option={"value":a.get("value"),"text":""}
@@ -107,7 +110,8 @@ class Page(HTMLParser):
             if self.table is not None:self.table["rows"].append(self.row)
             self.row=None;self.cell=None
         if tag=="table" and self.table is not None:
-            self.tables.append(self.table);self.table=None;self.row=None;self.cell=None
+            self.tables.append(self.table)
+            self.table,self.row,self.cell=self.stack.pop() if self.stack else (None,None,None)
         if tag=="option" and self.option is not None:
             if len(self.options)<1000:self.options.append(self.option)
             self.option=None
@@ -133,7 +137,7 @@ def extract(raw):
       "unit_verified":False,"period_verified":False,"issuer_verified":False}
 def structure(x):
     return {"table_count":len(x["html_tables"]),"cell_count":x["html_cell_count"],
-      "table_preview":[{"id":t["id"],"row_count":len(t["rows"]),"first_rows":t["rows"][:2]} for t in x["html_tables"][:8]],
+      "table_preview":[{"id":t["id"],"row_count":len(t["rows"]),"first_rows":[r[:12] for r in t["rows"][:2]]} for t in x["html_tables"][:8]],
       "sheet_options":x["sheet_options"][:40],
       "embedded_json":[{"variable":e["variable"],"schema":d.inventory(e["data"])} for e in x["embedded_json"]],
       "verified_statement_values":False}
@@ -178,6 +182,7 @@ def run(source,out,client,now):
         records=[r for r in manifest["requests"] if r.get("endpoint")=="v2/q" and r.get("symbol")==symbol and r.get("local_response")==f"response-{n:02d}.json"]
         if len(records)!=1:raise d.Stop("DISCOVERY_SAMPLE_MISMATCH")
         payload=load(source/f"response-{n:02d}.json")
+        if payload.get("IsAttacker") is True:raise d.Stop("SOURCE_SECURITY_FLAG")
         if not isinstance(payload.get("Letters"),list) or len(payload["Letters"])>200:raise d.Stop("SEARCH_SCHEMA_UNKNOWN")
         c,rejected,count=select(payload["Letters"],symbol,now)
         cats=[{k:d.safe_scalar(x.get(k)) for k in ("sy","n","i","IG","RT","st","t")} for x in companies if isinstance(x,dict) and d.norm(x.get("sy"))==d.norm(symbol)]
