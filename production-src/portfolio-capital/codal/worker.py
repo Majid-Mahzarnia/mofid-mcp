@@ -72,7 +72,20 @@ def finish(db,rid,isin,status,reason):
     with db:
         db.execute("UPDATE runs SET ended_at=?,status=?,reason=? WHERE id=?",(dt.datetime.now(dt.timezone.utc).isoformat(),status,reason,rid))
         db.execute("UPDATE queue SET status=?,last_error=? WHERE isin=?",(status,reason,isin))
-def run(map_path,out,isin,budget,client,now,scheduled=False):
+def select_revisit(db,now):
+    """Oldest successfully checked issuer, only after the initial pending queue."""
+    candidates=[]
+    for isin,ended in db.execute("""SELECT q.isin,r.ended_at FROM queue q JOIN runs r
+        ON r.id=(SELECT MAX(id) FROM runs WHERE isin=q.isin)
+        WHERE q.status IN ('BOUNDARY_RECHECK_PASS','EMPTY_HEAD_RECHECK_PASS')
+        AND r.status=q.status"""):
+        require(isinstance(ended,str),"REVISIT_TIMESTAMP")
+        stamp=dt.datetime.fromisoformat(ended)
+        require(stamp.tzinfo is not None and stamp<=now,"REVISIT_TIMESTAMP")
+        if (now-stamp).total_seconds()>=3*86400:candidates.append((stamp,isin))
+    return (min(candidates)[1],) if candidates else None
+def run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=False):
+    require(not revisit_completed or scheduled,"REVISIT_REQUIRES_SCHEDULER")
     require(1<=budget<=MAX_REQUESTS,"REQUEST_BUDGET")
     require(out.is_dir() and not out.is_symlink() and out.stat().st_uid==os.geteuid() and not out.stat().st_mode&0o077,"STATE_DIRECTORY_UNSAFE")
     lockfd=os.open(out/"worker.lock",os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
@@ -115,8 +128,10 @@ def run(map_path,out,isin,budget,client,now,scheduled=False):
                 # One attempt per issuer per pass; budget-exhausted issuers require review.
                 # This avoids endlessly replaying the first six pages of a busy issuer.
                 target=db.execute("SELECT isin FROM queue WHERE status='PENDING' ORDER BY priority,isin LIMIT 1").fetchone()
+                if not target and revisit_completed:
+                    target=select_revisit(db,now)
                 if not target:
-                    print("SCHEDULER_IDLE: NO_PENDING_ISSUER; NO_TRADE",flush=True)
+                    print("SCHEDULER_IDLE: NO_PENDING_OR_DUE_ISSUER; NO_TRADE" if revisit_completed else "SCHEDULER_IDLE: NO_PENDING_ISSUER; NO_TRADE",flush=True)
                     return 0
                 isin=target[0]
             selected=db.execute("SELECT symbol,issuer,status FROM queue WHERE isin=?",(isin,)).fetchone()
@@ -193,7 +208,8 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--map",type=Path,required=True);p.add_argument("--state-dir",type=Path,required=True)
     p.add_argument("--isin");p.add_argument("--scheduled",action="store_true");p.add_argument("--budget",type=int,required=True)
+    p.add_argument("--revisit-completed",action="store_true")
     a=p.parse_args()
     require((a.scheduled and a.isin is None) or (not a.scheduled and isinstance(a.isin,str) and d.ISIN.fullmatch(a.isin)),"INVALID_MODE_OR_ISIN")
-    return run(a.map,a.state_dir,a.isin,a.budget,d.Client(),dt.datetime.now(dt.timezone.utc),scheduled=a.scheduled)
+    return run(a.map,a.state_dir,a.isin,a.budget,d.Client(),dt.datetime.now(dt.timezone.utc),scheduled=a.scheduled,revisit_completed=a.revisit_completed)
 if __name__=="__main__":raise SystemExit(main())
