@@ -1,0 +1,7 @@
+{
+  "loss_limit_percent": 1,
+  "max_probability_any_loss_percent": null,
+  "max_probability_loss_above_limit_percent": null,
+  "max_expected_shortfall95_loss_percent": null,
+  "min_probability_profit_above_10_percent": null
+}
