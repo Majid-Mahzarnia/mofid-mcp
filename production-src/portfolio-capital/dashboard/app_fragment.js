@@ -32,6 +32,31 @@ function capExplore(root,d,path){
  function draw(){area.replaceChildren();let rows=d.rows.filter(r=>r.path===path&&(id.value==='ALL'||r.identity===id.value)&&((r.symbol||'')+' '+r.isin).includes(q.value));let k=sort.value;rows.sort((a,b)=>k==='isin'?a.isin.localeCompare(b.isin):num(a[k])&&num(b[k])?b[k]-a[k]||a.isin.localeCompare(b.isin):num(a[k])?-1:num(b[k])?1:a.isin.localeCompare(b.isin));add(area,'p',fmt(rows.length)+' '+t('نماد؛ مقادیر ناموجود در انتها','symbols; unavailable values last'),'muted');capTable(area,rows.slice(offset,offset+50));let nav=add(area,'div',undefined,'actions');if(offset>0)button(nav,t('قبلی','Previous'),()=>{offset-=50;draw()});if(offset+50<rows.length)button(nav,t('بعدی','Next'),()=>{offset+=50;draw()});}
  for(let el of [id,sort,q])el.oninput=()=>{offset=0;draw()};draw();
 }
+function capRiskPlot(p,rows){
+ const points=rows.filter(r=>r.identity==='PRIMARY_EQUITY_CANDIDATE'&&r.current&&num(r.return_5)&&num(r.drawdown_percent)&&['ESTABLISHED_RESEARCH','EMERGING_RESEARCH'].includes(r.path));
+ if(!points.length){empty(p,t('داده کافی برای مقایسه بازده و افت وجود ندارد','Insufficient comparable return and drawdown data'));return}
+ const W=720,H=290,L=66,R=24,T=20,B=48,plotW=W-L-R,plotH=H-T-B;
+ const maxX=Math.max(1,...points.map(r=>Math.abs(r.drawdown_percent)));
+ const minY=Math.min(0,...points.map(r=>r.return_5)),maxY=Math.max(1,...points.map(r=>r.return_5));
+ const x=v=>L+plotW*Math.abs(v)/maxX,y=v=>T+plotH*(maxY-v)/(maxY-minY);
+ const wrap=add(p,'div',undefined,'plot'),s=svg('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':'Historical five-observation return versus six-month drawdown'},wrap);
+ s.dataset.capitalRisk='1';
+ for(let i=0;i<=4;i++){let xx=L+i*plotW/4,yy=T+i*plotH/4;
+  svg('line',{x1:xx,y1:T,x2:xx,y2:H-B,class:'chart-grid'},s);
+  svg('line',{x1:L,y1:yy,x2:W-R,y2:yy,class:'chart-grid'},s);
+  svg('text',{x:xx,y:H-B+17,'text-anchor':'middle',class:'chart-label'},s).textContent=fmt(maxX*i/4)+'%';
+  svg('text',{x:L-8,y:yy+3,'text-anchor':'end',class:'chart-label'},s).textContent=fmt(maxY-(maxY-minY)*i/4)+'%';
+ }
+ svg('line',{x1:L,y1:y(0),x2:W-R,y2:y(0),stroke:'currentColor','stroke-dasharray':'4 4',opacity:.5},s);
+ svg('text',{x:L+plotW/2,y:H-10,'text-anchor':'middle',class:'chart-label'},s).textContent=t('قدر مطلق افت تاریخی (%)','Absolute historical drawdown (%)');
+ svg('text',{x:L,y:12,class:'chart-label'},s).textContent=t('بازده ۵ مشاهده (%)','5-observation return (%)');
+ for(let r of points){let circle=svg('circle',{cx:x(r.drawdown_percent),cy:y(r.return_5),r:4,fill:r.path==='EMERGING_RESEARCH'?'#d6a64b':'#36b7a4',opacity:.72,tabindex:'0',role:'button','aria-label':r.symbol||r.isin},s);
+  svg('title',{},circle).textContent=(r.symbol||r.isin)+' · '+pct(r.return_5)+' / '+pct(r.drawdown_percent);
+  circle.onclick=()=>openSymbol(r.isin);circle.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openSymbol(r.isin)}};
+ }
+ let legend=add(p,'div',undefined,'actions');tag(legend,t('باسابقه','Established'),'teal');tag(legend,t('نوظهور','Emerging'),'amber');
+ add(p,'p',fmt(points.length)+' '+t('نماد؛ افت تاریخی با ریسک زیان آتی یکسان نیست. برای جزئیات روی نقطه کلیک کنید.','symbols; historical drawdown is not future loss risk. Select a point to inspect.'),'muted');
+}
 function capPage(root,d,v){
  capNotice(root,d);button(root,t('به‌روزرسانی','Refresh'),()=>render());
  if(d.status!=='RESEARCH_ONLY'){empty(root,t('داده پژوهشی تازه موجود نیست','Fresh research data unavailable'));return}
@@ -46,6 +71,8 @@ function capPage(root,d,v){
   for(let [k,n] of Object.entries(d.paths))coverage(p.c,capLabel(capitalPathLabels,k),n,d.universe);
   let z=panel(g,t('کنترل‌های حفاظت سرمایه','Capital protection gates'),t('هیچ مجوز معاملاتی وجود ندارد','No trade approval'),6);
   for(let s of [t('عدم تأیید اجرای سفارش','Executable fills unverified'),t('عدم کالیبراسیون احتمال','Probabilities uncalibrated'),t('Holdout مستقل تأیید نشده','Independent holdout unverified'),t('ریسک زیان سرمایه نامعلوم','Capital loss risk unknown')])add(z.c,'p',s);
+  let risk=panel(g,t('بازده در برابر افت تاریخی','Historical return versus drawdown'),t('مقایسه توصیفی سهام اصلی احتمالی، نه رتبه ایمنی','Inferred primary equities; not a capital safety ranking'),12);
+  capRiskPlot(risk.c,d.rows);
   capExplore(root,d,'DATA_REVIEW');return;
  }
  if(v==='capital_liquidity'){
