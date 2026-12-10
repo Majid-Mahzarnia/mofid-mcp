@@ -4,6 +4,20 @@
 
 **Version 0.1.0-research / schema capital.1.** Independent research addition on main. The existing ATLAS v3.0.0-rc.1 release, installer, MCP tools, dashboard, ranking, services and databases are unchanged. This is not a live trading model, calibrated forecast, or release approval.
 
+
+## Current research build: 0.2.0
+
+The user's revised scope limits the new engine to **at most six Gregorian calendar months** through the latest valid completed stored date. The legacy ATLAS engine and its full history are unchanged. In the new report, the "all" window means all available observations within this cap; longer session windows may be insufficient. Older observations are read only for inventory/fingerprint and coverage provenance, not used as model price features or outcomes.
+
+Every current universe member is screened. One or several valid recent bars can produce a NEW_OPPORTUNITY_WATCHLIST item with available 1/3/5-return statistics and missing-data flags. Short observed history does not prove a new listing. No 55% three-month pass is inferred from one week; the watchlist is not a buy ranking.
+
+Cross-sectional research now uses a shared observed date calendar and common disjoint outcome blocks across current comparable asset/sector cohorts. Only primary equity candidates with known sector are pooled; all universe members remain individually screened. Missing paths are unresolved, and counts of distinct time blocks are separate from counts of securities. Cohort event bounds are descriptive, not fitted forecasts. No independent holdout, execution validation, or calibrated forecast is claimed. Six months can be insufficient even for a large cross-section.
+
+The audit writes capital-progress.json beside the independent result, and logs measured symbol-screening progress every 50 symbols (also first/last). Completion is recorded only after the report is published. A stale RUNNING progress record may remain after forced termination; consult systemd. The previous report remains a separate historical run. Existing MCP/dashboard/installer integration is not modified.
+
+The following sections describe the original research design; this scope restriction supersedes any broader new-engine historical window.
+
+
 ## Objective and hard veto
 
 Preserve capital before pursuing net monthly return above 10%. No opportunity is forced. The current build returns NO_TRADE and publishes no actionable ranking; all future probabilities are UNKNOWN (JSON null). No order endpoint or execution code exists. Setting risk thresholds cannot promote this research model to an approved strategy.
