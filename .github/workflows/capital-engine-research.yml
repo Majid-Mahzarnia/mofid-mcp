@@ -1,0 +1,48 @@
+name: Capital Engine isolated research tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'production-src/portfolio-capital/**'
+      - 'tests/test_capital_engine.py'
+      - '.github/workflows/capital-engine-research.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: capital-engine-research
+  cancel-in-progress: false
+jobs:
+  research-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify unchanged legacy tracked files
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BASE=dd958f3cdaba191df032e53ee4051f0716e37f40
+          git show "$BASE:production-src/portfolio-status/statistical_ranking.py" > "$RUNNER_TEMP/statistical_ranking_before.py"
+          test "$(git hash-object "$RUNNER_TEMP/statistical_ranking_before.py")" = 11960a17c7e84fa82a877a9ec67c9e8227d5c31c
+          git diff --exit-code "$BASE" HEAD -- production-src/portfolio-status production-src/portfolio-research production-src/portfolio-mcp production-src/portfolio-cli production-src/mofid-agent production-src/mofid-auth-web database config/systemd install.sh one-click-install.sh control-center/one-click-install.sh
+          cmp "$RUNNER_TEMP/statistical_ranking_before.py" production-src/portfolio-status/statistical_ranking.py
+          echo LEGACY_TRACKED_SOURCE_UNCHANGED: PASS
+      - name: Existing operational and ranking tests
+        run: |
+          python3 tests/test_operational_release.py
+          python3 production-src/portfolio-status/statistical_ranking.py
+          python3 production-src/portfolio-research/engine.py --self-test
+      - name: Independent engine and identical-output tests
+        env:
+          LEGACY_RANKING_BASELINE: ${{ runner.temp }}/statistical_ranking_before.py
+        run: |
+          python3 -m py_compile production-src/portfolio-capital/*.py
+          python3 tests/test_capital_engine.py
+      - name: Existing ATLAS UI isolated regression test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-cryptography
+          bash control-center/one-click-install.sh --self-test
