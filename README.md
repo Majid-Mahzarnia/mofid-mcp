@@ -60,3 +60,12 @@ portfolio call get_release_status
 در آزمون عملیاتی گزارش‌شده، Action Plan ده نامزد را بررسی و همه را رد کرد: نه سهم به دلیل نبود مقاومت تاریخی مناسب و یک صندوق به دلیل نبود مدل اختصاصی. این نتیجه نباید با تضمین کیفیت یا سودآوری الگوریتم اشتباه شود.
 
 این پروژه محصول رسمی کارگزاری مفید نیست.
+
+
+## نصب تک‌دستوری
+
+```bash
+curl -fsSLo one-click-install.sh https://github.com/Majid-Mahzarnia/mofid-mcp/releases/download/v2.0.0-rc.2/one-click-install.sh && sudo bash one-click-install.sh
+```
+
+Dedicated fresh Ubuntu host only. Interactive authentication is required. No automatic trading or public MCP exposure.

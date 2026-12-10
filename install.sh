@@ -316,6 +316,6 @@ systemctl enable --now portfolio-research.timer portfolio-universe.timer portfol
 echo "LOCAL_INSTALL: PASS (broker data and optional integrations not yet verified)"
 echo "Optional: sudo bash install.sh --credentials; sudo bash install.sh --auth-web"
 echo "Optional ChatGPT tunnel: enroll using your own authorized account, see docs/CHATGPT.md."
-echo "Historical validation is not automatically executed. No automatic order submission."
+echo "Historical validation and backtest timers are enabled. No automatic order submission."
 read -rp "Perform initial broker login and report now? (y/N): " answer
 if [[ $answer == y || $answer == Y ]]; then login; else echo "Later: sudo bash install.sh --login"; fi

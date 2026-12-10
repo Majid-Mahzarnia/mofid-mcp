@@ -33,3 +33,12 @@ portfolio call get_release_status
 Canonical code is in `production-src/`. Legacy `src/` mirrors and older installation documentation remain for compatibility/reference; a fresh installation is not verified. Review the systemd examples and restore private deployment configuration separately. Do not commit credentials, account reports, databases, browser profiles, keys or host-specific settings.
 
 Historical validation is exploratory; profitability, executable prices, stop execution and independent strategy validation are not established. The observed real-market action-plan acceptance returned zero eligible candidates out of ten. Full security audit and clean-install acceptance remain open. See the release notes before use. This is not an official Mofid product.
+
+
+## One-Click Installation
+
+```bash
+curl -fsSLo one-click-install.sh https://github.com/Majid-Mahzarnia/mofid-mcp/releases/download/v2.0.0-rc.2/one-click-install.sh && sudo bash one-click-install.sh
+```
+
+Dedicated fresh Ubuntu host only. Interactive authentication is required. No automatic trading or public MCP exposure.

@@ -14,3 +14,12 @@ sudo bash install.sh
 ## English
 
 Run the commands above on a dedicated fresh Ubuntu systemd host. The installer provisions six components, CLI, pinned dependencies, SQLite schemas in table-before-index order, service users, WAL keeper, local MCP, and research/backup timers. Use `--login` for interactive initial brokerage login and report, `--credentials` for optional encrypted credentials, and `--auth-web` for optional HTTPS with your own trusted certificate and restricted network. Tunnel enrollment, account permissions and OTP/CAPTCHA require owner involvement. Fresh-host integration is not yet verified. No orders are submitted.
+
+
+## One-Click Installation
+
+```bash
+curl -fsSLo one-click-install.sh https://github.com/Majid-Mahzarnia/mofid-mcp/releases/download/v2.0.0-rc.2/one-click-install.sh && sudo bash one-click-install.sh
+```
+
+Dedicated fresh Ubuntu host only. Interactive authentication is required. No automatic trading or public MCP exposure.
