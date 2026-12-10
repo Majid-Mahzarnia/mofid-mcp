@@ -1,5 +1,8 @@
 from pathlib import Path
 import sys
+import sqlite3
+import tempfile
+import datetime as dt
 import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"production-src/portfolio-capital"))
@@ -35,4 +38,31 @@ class Tests(unittest.TestCase):
         x,reason=d.observe(rows,"0",["1"],(0,0,0))
         self.assertIsNone(x)
         self.assertEqual(reason,"PATH_MISSING_OR_ZERO_VOLUME")
+    def market_fixture(self,path,stamps):
+        with sqlite3.connect(path) as db:
+            db.executescript("CREATE TABLE market_universe(isin TEXT,symbol TEXT,asset_group TEXT); CREATE TABLE daily_candles(isin TEXT,candle_time,open REAL,high REAL,low REAL,close REAL,volume REAL,adjusted INTEGER);")
+            db.execute("INSERT INTO market_universe VALUES('IRO1FOLD0001','TEST','EQUITY')")
+            db.executemany("INSERT INTO daily_candles VALUES('IRO1FOLD0001',?,100,115,95,110,1,1)",[(x,) for x in stamps])
+    def test_numeric_and_iso_dates_in_real_sqlite(self):
+        now=dt.datetime(2026,12,10,20,tzinfo=dt.timezone.utc)
+        days=[dt.datetime(2026,11,1,tzinfo=dt.timezone.utc)+dt.timedelta(days=i) for i in range(35)]
+        formats=(lambda x:int(x.timestamp()),lambda x:int(x.timestamp()*1000),lambda x:x.isoformat(),lambda x:x.strftime("%Y%m%d"))
+        for fmt in formats:
+            with self.subTest(fmt=fmt),tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)/"market.db"
+                self.market_fixture(path,[fmt(x) for x in days]+[fmt(dt.datetime(2026,1,1,tzinfo=dt.timezone.utc))])
+                r=d.run(path,now)
+                self.assertEqual(r["source_candles"],36)
+                self.assertEqual(r["scope"]["calendar_dates"],35)
+                self.assertEqual(r["date_scope_counts"]["BEFORE_CUTOFF"],1)
+                self.assertEqual(r["horizon_evidence"]["5"]["symbols_with_any_resolved_grid"],1)
+    def test_empty_or_old_market_is_not_pass(self):
+        for stamps,reason in (([],"NO_SOURCE_CANDLES"),([1767225600],"NO_IN_WINDOW_CANDLES")):
+            with self.subTest(stamps=stamps),tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)/"market.db";self.market_fixture(path,stamps)
+                with self.assertRaisesRegex(ValueError,reason):
+                    d.run(path,dt.datetime(2026,12,10,20,tzinfo=dt.timezone.utc))
+    def test_cost_floor_cannot_be_confused_with_realized_loss(self):
+        for cost in d.e.COSTS.values():
+            self.assertLess(d.e.net_return(100,100,cost),-1)
 if __name__=="__main__":unittest.main()

@@ -13,7 +13,7 @@ import sqlite3
 import statistics as st
 import engine as e
 
-VERSION="0.1.0-downside-research"
+VERSION="0.1.1-downside-research"
 HORIZONS=(5,10,15,20,22)
 MIN_SAMPLE=30
 MIN_TAIL=10
@@ -105,23 +105,42 @@ def load_market(path,today):
         records=db.execute("""SELECT c.isin,c.candle_time,c.open,c.high,c.low,c.close,c.volume
             FROM daily_candles c JOIN market_universe u ON u.isin=c.isin
             WHERE u.asset_group='EQUITY' AND substr(u.isin,-1)='1' AND c.adjusted=1
-            AND c.candle_time>=? ORDER BY c.isin,c.candle_time LIMIT ?""",
-            ((cutoff-dt.timedelta(days=1)).isoformat(),e.MAX_ROWS+1)).fetchall()
+            ORDER BY c.isin,c.candle_time LIMIT ?""",(e.MAX_ROWS+1,)).fetchall()
+        storage=dict(db.execute("""SELECT typeof(c.candle_time),COUNT(*) FROM daily_candles c
+            JOIN market_universe u ON u.isin=c.isin
+            WHERE u.asset_group='EQUITY' AND substr(u.isin,-1)='1' AND c.adjusted=1 GROUP BY typeof(c.candle_time)"""))
+        require(sum(storage.values())==len(records),"SOURCE_ROW_COUNT_MISMATCH")
         require(len(records)<=e.MAX_ROWS,"ROW_BUDGET")
         db.rollback()
-    return universe,records,cutoff
+    return universe,records,cutoff,storage
 def run(path,now):
     today=now.astimezone(e.TEHRAN).date()
-    universe,records,cutoff=load_market(path,today)
-    raw=defaultdict(list)
-    for isin,*row in records:raw[isin].append(row)
+    universe,records,cutoff,storage=load_market(path,today)
+    print("SOURCE_ROWS:",len(records),"TIMESTAMP_STORAGE:",json.dumps(storage),flush=True)
+    require(records,"NO_SOURCE_CANDLES")
+    raw=defaultdict(list);date_counts=Counter()
+    for isin,*row in records:
+        try:
+            day=e.legacy.parse_date(row[0])
+        except (ValueError,TypeError,OverflowError,OSError,AttributeError):
+            date_counts["UNPARSEABLE"]+=1
+            raw[isin].append(row)
+            continue
+        if day<cutoff:date_counts["BEFORE_CUTOFF"]+=1;continue
+        if day==today:date_counts["TODAY_EXCLUDED"]+=1;continue
+        date_counts["FUTURE" if day>today else "IN_WINDOW"]+=1
+        raw[isin].append(row)
+    print("DATE_SCOPE:",json.dumps(dict(date_counts)),flush=True)
+    require(sum(date_counts.values())==len(records),"DATE_SCOPE_COUNT")
+    require(date_counts["IN_WINDOW"]>0,"NO_IN_WINDOW_CANDLES")
     valid={};invalid={}
     for isin,symbol in universe:
         try:
-            valid[isin]=[r for r in e.validated_rows(raw[isin],today) if r[0]>=cutoff.isoformat()]
-        except (ValueError,TypeError,OverflowError,AttributeError) as ex:invalid[isin]=str(ex)[:100]
+            valid[isin]=e.validated_rows(raw[isin],today)
+        except (ValueError,TypeError,OverflowError,OSError,AttributeError) as ex:invalid[isin]=str(ex)[:100]
     calendar=sorted({r[0] for rows in valid.values() for r in rows if r[5]>0})
-    require(len(calendar)<=190,"CALENDAR_SCOPE")
+    require(0<len(calendar)<=190,"NO_COMPLETED_POSITIVE_VOLUME_DATA_OR_CALENDAR_SCOPE")
+    require(any(schedules(calendar,h,0) for h in HORIZONS),"NO_ANALYZABLE_WINDOWS")
     blocks={h:{p:schedules(calendar,h,p) for p in phases(h)} for h in HORIZONS}
     result={};fingerprint=hashlib.sha256()
     for index,(isin,symbol) in enumerate(universe,1):
@@ -140,6 +159,7 @@ def run(path,now):
             "all_grids_meet_descriptive_floor":sum(x["all_grids_meet_descriptive_floor"] for x in entries),
             "symbols_with_any_resolved_grid":sum(any(g["resolved"] for g in x["grids"]) for x in entries),
             "forecast_status":"UNKNOWN"}
+    require(evidence["5"]["symbols_with_any_resolved_grid"]>0,"NO_RESOLVED_FIVE_BAR_PATH")
     return {"schema_version":"capital.downside-research.1","model_version":VERSION,"generated_at":now.isoformat(),
         "status":"RESEARCH_ONLY","decision":"NO_TRADE","ranking_eligible":False,"trade_actions_available":False,
         "forecast_status":"UNKNOWN","forecast_calibrated":False,"calendar_verified":False,
@@ -148,6 +168,11 @@ def run(path,now):
         "scope":{"from":cutoff.isoformat(),"through_exclusive":today.isoformat(),"asset_group":"PRIMARY_EQUITY_CANDIDATE",
             "calendar_dates":len(calendar),"first_calendar_date":calendar[0] if calendar else None,"last_calendar_date":calendar[-1] if calendar else None},
         "source_fingerprint":fingerprint.hexdigest(),"universe":len(universe),"invalid_symbols":len(invalid),
+        "source_candles":len(records),"timestamp_storage_counts":storage,"date_scope_counts":dict(date_counts),
+        "symbols_with_completed_bars":sum(bool(rows) for rows in valid.values()),
+        "completed_valid_bars":sum(len(rows) for rows in valid.values()),
+        "immediate_flat_price_round_trip_percent":{k:rnd(e.net_return(100,100,v)) for k,v in e.COSTS.items()},
+        "path_loss_metric_note":"Entry-bar low cannot exceed its open; assumed immediate round-trip cost alone may breach 1%. This is hypothetical liquidation loss, not realized loss.",
         "technical_features_available":sum(r.get("technical_features") is not None for r in result.values()),
         "horizon_evidence":evidence,"cost_scenarios":e.COSTS,"symbols":result,
         "limitations":["Phase grids overlap and are never pooled; envelopes are sensitivity ranges, not confidence intervals.",
