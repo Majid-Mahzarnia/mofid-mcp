@@ -55,4 +55,32 @@ class Tests(unittest.TestCase):
         self.assertFalse(r.inspectable(Frame(origin,parent,{"origin":origin,"visible":False})))
         self.assertFalse(r.inspectable(Frame(origin,parent,{"origin":r.BASE,"visible":True})))
         self.assertFalse(r.inspectable(Frame(origin,Frame("https://evil.example"),{"origin":origin,"visible":True})))
+    def test_blob_scope_and_binding(self):
+        blob="blob:https://tg.mofidonline.com/12345678-1234-1234-1234-123456789abc"
+        class Frame:
+            def __init__(self,url,parent=None,src=None,visible=True,origin=r.BASE):
+                self.url=url;self.parent_frame=parent;self.src=src;self.visible=visible;self.origin=origin
+            def frame_element(self):
+                frame=self
+                class Element:
+                    def evaluate(self,script):return {"src":frame.src,"visible":frame.visible}
+                return Element()
+            def evaluate(self,script):return self.origin
+        parent=Frame(r.BASE)
+        self.assertTrue(r.same_ui_blob(blob))
+        self.assertTrue(r.inspectable(Frame(blob,parent,blob)))
+        self.assertFalse(r.inspectable(Frame(blob,parent,blob,origin="null")))
+        self.assertFalse(r.inspectable(Frame(blob,parent,blob,visible=False)))
+        self.assertFalse(r.inspectable(Frame(blob,parent,"about:blank")))
+        self.assertFalse(r.inspectable(Frame(blob,Frame("https://evil.example"),blob)))
+        self.assertFalse(r.same_ui_blob(blob.replace("tg.mofidonline.com","tg.mofidonline.com.evil.example")))
+    def test_price_metadata_and_schema(self):
+        url=r.API+r.PRICE_HISTORY
+        self.assertEqual(r.price_metadata(url+"?SymbolIsin=IRO1MSMI0001&beforeDays=90&token=secret"),{"symbolisin":"IRO1MSMI0001","beforedays":"90"})
+        with self.assertRaises(ValueError):r.price_metadata(url+"?SymbolIsin=IRO1MSMI0001&symbol=IRO1BMLT0001")
+        with self.assertRaises(ValueError):r.price_metadata(url+"?beforeDays=90&BeforeDays=20")
+        d=r.schema_only({"data":[{"price":123,"secret":"do-not-return"}]})
+        self.assertNotIn("do-not-return",str(d))
+        self.assertNotIn("123",str(d))
+        self.assertEqual(d["fields"]["data"]["count"],1)
 if __name__=="__main__":unittest.main()
