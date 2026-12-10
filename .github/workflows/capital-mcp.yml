@@ -1,0 +1,32 @@
+name: Capital MCP isolated acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'production-src/portfolio-capital/mcp/**'
+      - 'tests/test_capital_mcp.py'
+      - '.github/workflows/capital-mcp.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mcp-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify unchanged original source
+        run: |
+          git diff --exit-code dd958f3cdaba191df032e53ee4051f0716e37f40 HEAD -- production-src/portfolio-mcp production-src/portfolio-status production-src/mofid-agent production-src/portfolio-research production-src/portfolio-cli database control-center/one-click-install.sh
+          bash -n production-src/portfolio-capital/mcp/install-existing.sh
+          python3 -m py_compile production-src/portfolio-capital/mcp/*.py
+      - name: Use pinned actual MCP SDK
+        run: |
+          python3 -m venv "$RUNNER_TEMP/capital-mcp"
+          "$RUNNER_TEMP/capital-mcp/bin/pip" install 'mcp==1.30.0'
+      - name: Test full existing MCP tool schemas and new research calls
+        run: |
+          "$RUNNER_TEMP/capital-mcp/bin/python" tests/test_capital_mcp.py
+          python3 tests/test_operational_release.py
