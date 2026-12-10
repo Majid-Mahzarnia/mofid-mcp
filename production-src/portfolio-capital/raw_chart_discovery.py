@@ -25,6 +25,24 @@ def trusted(url,host="tg.mofidonline.com"):
         p=urlsplit(url)
         return p.scheme=="https" and p.hostname==host and p.port in (None,443) and p.username is None and p.password is None
     except ValueError:return False
+def frame_origin(url):
+    if url in ("about:blank","about:srcdoc"):return "INHERITED_ABOUT"
+    if trusted(url):return "UI_ORIGIN"
+    if trusted(url,"mofidonline.com"):return "API_ORIGIN"
+    try:
+        p=urlsplit(url)
+        if p.scheme=="https" and p.hostname and p.port in (None,443) and p.username is None and p.password is None:
+            # Never include paths, fragments, query strings, or unknown subdomains.
+            return "OTHER_HTTPS_ORIGIN"
+    except ValueError:pass
+    return "OTHER_ORIGIN"
+def inspectable(frame,depth=0):
+    if depth>=8:return False
+    origin=frame_origin(frame.url)
+    if origin in ("UI_ORIGIN","API_ORIGIN"):return True
+    if origin=="INHERITED_ABOUT" and frame.parent_frame is not None:
+        return inspectable(frame.parent_frame,depth+1)
+    return False
 def metadata(url):
     require(trusted(url,"mofidonline.com"),"UNTRUSTED_API_ORIGIN")
     p=urlsplit(url);require(p.path==CHART and len(p.query)<=2048,"CHART_PATH")
@@ -54,25 +72,41 @@ def lock():
 # Only matching adjustment/timeframe phrases from visible chart controls.
 CONTROLS=r"""
 () => {
- const pattern=/تعدیل(?:\s*نشده|\s*شده|\s*قیمت)?|بدون\s*تعدیل|با\s*تعدیل|افزایش\s*سرمایه|سود\s*نقدی|روزانه|adjust(?:ed|ment|ments)?|unadjusted|dividend(?:s)?|split(?:s)?|daily|^1D$|^D$/i;
- const nodes=[...document.querySelectorAll('button,a,[role="button"],[role="menuitem"],[role="option"],[role="tab"],select,option,[title],[aria-label]')];
- const out=[];
- for(const e of nodes.slice(0,10000)){
-  if(!e.getClientRects().length)continue;
-  for(const a of [e.getAttribute('aria-label'),e.getAttribute('title'),e.innerText]){
-   const v=(a||'').trim();
-   if(v.length>0&&v.length<=80&&pattern.test(v)&&!out.some(x=>x.label===v)){
-    out.push({label:v,tag:e.tagName,disabled:e.disabled===true,pressed:e.getAttribute('aria-pressed')==='true'});
+ const pattern=/تعدیل|بدون[\s‌]*تعدیل|افزایش[\s‌]*سرمایه|سود[\s‌]*نقدی|روزانه|تنظیمات|بازه[\s‌]*زمانی|تایم[\s‌]*فریم|adjust(?:ed|ment|ments)?|unadjusted|dividend(?:s)?|split(?:s)?|daily|interval|timeframe|settings|properties|^1D$|^D$|^1h$|^60$/i;
+ const known=/^(?:header-toolbar-(?:intervals|chart-type|properties|settings|symbol-search|timeframes)|chart-properties|chart-settings|time-interval|interval-dialog|adjustment|adjusted|unadjusted|adjust-for-dividends|adjust-for-splits|date-range|legend|chart-container|bottom-toolbar|pane-legend|chart-toolbar|toolbar)(?:[-_][a-z0-9-]{1,40})?$/i;
+ const roots=[document],out=[],technical=[];
+ let nodes=0;
+ const stats={canvas:0,svg:0,buttons:0,iframes:0,shadow_roots:0};
+ for(let ri=0;ri<roots.length&&ri<32;ri++){
+  const root=roots[ri];
+  stats.canvas+=root.querySelectorAll('canvas').length;
+  stats.svg+=root.querySelectorAll('svg').length;
+  stats.buttons+=root.querySelectorAll('button,[role="button"]').length;
+  stats.iframes+=root.querySelectorAll('iframe').length;
+  for(const e of root.querySelectorAll('*')){
+   if(++nodes>20000)break;
+   if(e.shadowRoot&&roots.length<32){roots.push(e.shadowRoot);stats.shadow_roots++;}
+   if(!e.getClientRects().length)continue;
+   for(const a of ['data-name','data-testid','data-role']){
+    const v=e.getAttribute(a)||'';
+    if(known.test(v)&&technical.length<60&&!technical.some(x=>x.attribute===a&&x.value===v))technical.push({attribute:a,value:v,tag:e.tagName});
    }
-   if(out.length>=40)return out;
+   if(!e.matches('button,a,[role="button"],[role="menuitem"],[role="option"],[role="tab"],select,option,[title],[aria-label],[data-name],[data-testid],[tabindex]'))continue;
+   for(const a of [e.getAttribute('aria-label'),e.getAttribute('title'),e.innerText]){
+    const v=(a||'').trim();
+    if(v.length>0&&v.length<=80&&pattern.test(v)&&out.length<40&&!out.some(x=>x.label===v)){
+     out.push({label:v,tag:e.tagName,disabled:e.disabled===true,pressed:e.getAttribute('aria-pressed')==='true'});
+    }
+   }
   }
+  if(nodes>20000)break;
  }
- return out;
+ return {controls:out,technical,structure:stats,truncated:nodes>20000};
 }
 """
 def observe():
     from playwright.sync_api import sync_playwright
-    records=[];errors=[];count=0;blocked=0;stop=False;controls=[];pages=[];observed_requests=0
+    records=[];errors=[];count=0;blocked=0;stop=False;controls=[];pages=[];frames=[];observed_requests=0
     with sync_playwright() as pw:
         profile=HOME/"snap/chromium/common/mofid-auth"
         require(profile.is_dir() and not profile.is_symlink() and profile.stat().st_uid==os.geteuid(),"PROFILE_REQUIRED")
@@ -106,8 +140,10 @@ def observe():
                 if len(records)>=MAX_CHART_REQUESTS:stop=True;return
                 try:
                     q=metadata(r.url)
+                    try:initiator=frame_origin(r.request.frame.url)
+                    except Exception:initiator="FRAME_UNAVAILABLE"
                     records.append({"method":r.request.method,"http":r.status,"query":q,
-                        "target_match":q.get("symbol")==TARGET})
+                        "target_match":q.get("symbol")==TARGET,"initiator_frame_origin":initiator})
                 except (ValueError,TypeError):stop=True
             ctx.route(re.compile(r"^https://mofidonline\.com(?::443)?/apigateway/api/v1/charts/history(?:\?.*)?$"),route)
             ctx.on("request",request)
@@ -128,25 +164,32 @@ def observe():
                 if counts["password_inputs"]>0:stop=True
                 if not trusted(page.url) or urlsplit(page.url).path.rstrip("/")!=path.rstrip("/"):stop=True
             if not stop:
-                for i,frame in enumerate(page.frames[:16]):
-                    if not trusted(frame.url):continue
+                all_frames=page.frames[:16]
+                for i,frame in enumerate(all_frames):
+                    parent=frame.parent_frame
+                    item={"frame":i,"parent":all_frames.index(parent) if parent in all_frames else None,
+                        "origin":frame_origin(frame.url),"inspectable":inspectable(frame)}
+                    frames.append(item)
+                    if not item["inspectable"]:continue
                     try:
-                        for item in frame.evaluate(CONTROLS):
+                        data=frame.evaluate(CONTROLS)
+                        item["structure"]=data["structure"]
+                        item["technical_controls"]=data["technical"]
+                        item["truncated"]=data["truncated"]
+                        for control in data["controls"]:
                             if len(controls)>=80:break
-                            # Do not publish arbitrary page text, only short
-                            # adjustment/timeframe-related control labels.
-                            if isinstance(item,dict) and isinstance(item.get("label"),str) and len(item["label"])<=80:
-                                controls.append({"frame":i,"label":item["label"],"tag":item["tag"],"disabled":item["disabled"],"pressed":item["pressed"]})
-                    except Exception:continue
+                            if isinstance(control,dict) and isinstance(control.get("label"),str) and len(control["label"])<=80:
+                                controls.append({"frame":i,"label":control["label"],"tag":control["tag"],"disabled":control["disabled"],"pressed":control["pressed"]})
+                    except Exception as exc:item["review_error"]=type(exc).__name__
             if not stop:require(trusted(page.url) and urlsplit(page.url).path.rstrip("/")=="/trading-chart/"+TARGET,"CHART_ORIGIN_CHANGED")
         finally:ctx.close()
     return {"schema_version":"capital.raw-chart-discovery.1","generated_at":dt.datetime.now(dt.timezone.utc).isoformat(),
         "status":"SOURCE_REVIEW_REQUIRED" if stop else ("UI_OBSERVED_ONLY" if any(r["http"]==200 and r["target_match"] and r["method"]=="GET" for r in records) else "NO_CHART_EVIDENCE"),"isin":TARGET,"chart_requests_allowed":count,
         "api_origin":API,"ui_origin":BASE,"observed_chart_request_events":observed_requests,"pages":pages,
         "chart_requests_blocked":blocked,"chart_request_budget":MAX_CHART_REQUESTS,"stop_http_statuses":errors,
-        "chart_responses":records,"adjustment_and_timeframe_controls":controls,
+        "chart_responses":records,"frame_inventory":frames,"adjustment_and_timeframe_controls":controls,
         "raw_basis_verified":False,"daily_raw_imports":0,"database_writes":0,"ranking_eligible":False,"decision":"NO_TRADE",
-        "limitations":["Scanner-equivalent navigation; no control clicked or API request fabricated.","Request parameter alone does not establish price basis."]}
+        "limitations":["Scanner-equivalent navigation; no control clicked or API request fabricated. Frame inspection is restricted to known UI/API and inherited about frames.","Request parameter alone does not establish price basis."]}
 def main():
     p=argparse.ArgumentParser();p.add_argument("--output",type=Path,required=True);a=p.parse_args()
     require(Path.home()==HOME and os.geteuid()!=0,"SERVICE_IDENTITY_REQUIRED")

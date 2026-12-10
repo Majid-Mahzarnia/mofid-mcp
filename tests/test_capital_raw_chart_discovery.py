@@ -20,4 +20,19 @@ class Tests(unittest.TestCase):
         self.assertFalse(r.trusted(r.API))
         self.assertTrue(r.trusted(r.API,"mofidonline.com"))
         self.assertFalse(r.trusted(r.BASE,"mofidonline.com"))
+    def test_frame_origin_and_inheritance(self):
+        class Frame:
+            def __init__(self,url,parent=None):
+                self.url=url;self.parent_frame=parent
+        ui=Frame(r.BASE+"/chart?secret=hidden")
+        api=Frame(r.API+"/chart",ui)
+        other=Frame("https://third.example/chart?token=hidden",ui)
+        self.assertEqual(r.frame_origin(other.url),"OTHER_HTTPS_ORIGIN")
+        self.assertTrue(r.inspectable(ui))
+        self.assertTrue(r.inspectable(api))
+        self.assertTrue(r.inspectable(Frame("about:blank",api)))
+        self.assertFalse(r.inspectable(Frame("about:srcdoc",other)))
+        self.assertFalse(r.inspectable(Frame("about:blank")))
+        self.assertFalse(r.inspectable(other))
+        self.assertFalse(r.inspectable(Frame("blob:https://tg.mofidonline.com/unknown")))
 if __name__=="__main__":unittest.main()
