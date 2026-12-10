@@ -1,81 +1,95 @@
-# Mofid MCP — Portfolio Monitor
+# Portfolio Monitor ATLAS
 
-## نصب یکپارچه Atlas (رابط وب + هسته + MCP)
+**پلتفرم مستقل پایش بازار سرمایه ایران، بررسی پرتفوی مفید و مدیریت زیرساخت روی سرور شخصی.**
 
-نسخه جدید رابط گرافیکی، نمودارها و نصب یکپارچه روی همان شاخه main است. Installer بین نصب تازه و ارتقای Control Center فعال تشخیص می‌دهد. نصب کامل از صفر هنوز روی VM تازه تأیید نشده است. ثبت Tunnel خارجی و ورود مفید نیازمند مجوز و اطلاعات حساب هستند. [راهنمای Atlas](control-center/README.md).
+[English](README.en.md) · [نسخه v3.0.0-rc.1](https://github.com/Majid-Mahzarnia/mofid-mcp/releases/tag/v3.0.0-rc.1) · [گالری تصاویر](docs/screenshots/README.fa.md) · [راهنمای محصول](docs/atlas/PRODUCT.fa.md)
+
+![نسخه](https://img.shields.io/badge/ATLAS-v3.0.0--rc.1-6366f1) ![هسته](https://img.shields.io/badge/core-v2.0.0--rc.2-64748b) ![استقرار](https://img.shields.io/badge/deployment-Ubuntu%20%2F%20systemd-0f766e)
+
+[![داشبورد فارسی ATLAS](docs/screenshots/overview-fa.png)](docs/screenshots/README.fa.md)
+
+تصویر واقعی مرورگر با داده آزمایشی؛ اطلاعات حساب یا قیمت واقعی بازار نیست.
+
+## معرفی و قابلیت‌ها
+
+ATLAS رابط گرافیکی دوزبانه، MCP محلی با ۳۱ ابزار ثبت‌شده، CLI مستقل از Tunnel، گردآوری دوره‌ای اطلاعات بازار، پژوهش مالی، Backtest اکتشافی و مدیریت محدود زیرساخت را یکپارچه می‌کند. قطع Tunnel خارجی مانع کار مستقل پنل نمی‌شود. پروژه محصول رسمی کارگزاری مفید نیست.
+
+| حوزه | قابلیت‌ها |
+| --- | --- |
+| تحلیل بازار | کندل روزانه تعدیل‌شده، حجم، حالت خطی، MA20، صفحه نماد، نقشه حرارتی تاریخی |
+| جست‌وجو | نام نماد و ISIN، یکسان‌سازی حروف فارسی و عربی، صفحه‌بندی و جست‌وجوی بخش‌ها |
+| پرتفوی | گزارش مجاز ذخیره‌شده حساب، دارایی‌ها، ترکیب و خلاصه مالی |
+| پژوهش | بازده تاریخی، شاخص‌های تکنیکال، نسبت‌های بنیادی، رتبه‌بندی، NAV، پوشش و کیفیت |
+| ارزیابی مدل | Backtest و اعتبارسنجی زمانی و پشتیبان تصمیم‌گیری مشروط از MCP/CLI |
+| پردازش زنده | شمارنده واقعی اسکنر، حرکت پردازش‌ها، توپولوژی، سرویس و Timer، RAM، Disk و Load |
+| کاربران و امنیت | چهار نقش، MFA اختیاری، ورود و OTP مفید، اطلاعات رمزنگاری‌شده، Audit و Request ID |
+| استقرار | نصب یکپارچه روی Ubuntu اختصاصی یا ارتقای پنل کامل موجود، HTTPS، Backup و تست پذیرش |
+
+سفارش خودکار وجود ندارد. بازده تاریخی و قیمت ذخیره‌شده به معنی قیمت زنده یا سود تضمین‌شده نیستند.
+
+## نصب یکپارچه با One-Click Installer
 
 ```bash
-sudo apt-get update && sudo apt-get install -y curl ca-certificates
-curl -fL --retry 3 https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/384b12d2e160d27d13bae83f22a5ca0df8d55d79/control-center/one-click-install.sh -o portfolio-atlas.sh
-echo "501e70f1a7a33bd7187b2049369345bc91d7bdbad705609e221287296ac2b667  portfolio-atlas.sh" | sha256sum -c - && sudo bash portfolio-atlas.sh
+clear
+(
+set -Eeuo pipefail
+sudo apt-get update
+sudo apt-get install -y curl ca-certificates
+BASE=https://github.com/Majid-Mahzarnia/mofid-mcp/releases/download/v3.0.0-rc.1
+curl -fL --retry 3 "$BASE/one-click-install.sh" -o one-click-install.sh
+echo "21222d88c36a51666cc897aa79535991d233bdd2716fa928ab3cbbff1921db92  one-click-install.sh" | sha256sum -c -
+bash -n one-click-install.sh
+sudo bash one-click-install.sh
+)
 ```
 
-## نصب خودکار از صفر
+Installer سورس ثابت هسته و UI، وابستگی‌های سیستم‌عامل، محیط‌های Python، Chromium/Snap، Schema دیتابیس‌ها، سرویس‌ها، Timerها، Nginx، TLS و پنل را نصب می‌کند. آدرس عمومی، حساب مدیر و تأییدهای لازم به‌صورت تعاملی وارد می‌شوند. روی Control Center کامل و فعال، ارتقا اطلاعات بازار، کاربران، TLS و هسته را حفظ می‌کند. ورود مفید و ثبت Tunnel جدید نیازمند مجوز ارائه‌دهنده‌اند.
 
-```bash
-sudo apt-get update && sudo apt-get install -y git
-git clone https://github.com/Majid-Mahzarnia/mofid-mcp.git
-cd mofid-mcp
-sudo bash install.sh
-```
+[راهنمای کامل نصب، شبکه و ورود اولیه](docs/atlas/INSTALL.fa.md). نصب آنلاین است، نه بسته آفلاین همه وابستگی‌ها. آزمون سرتاسری VM خام هنوز تأیید نشده است. پورت‌های محلی Backend و MCP نباید عمومی شوند.
 
-[راهنمای نصب خودکار](docs/AUTO_INSTALL.md). فقط روی Ubuntu تازه؛ نصب سرتاسری هنوز آزمایش نشده است.
+## تصاویر امکانات
 
-[English](README.en.md) | [Release notes / limitations](docs/RELEASE_2.0.0-rc.2.md)
+| تحلیل نماد | ترکیب پرتفوی |
+| --- | --- |
+| [![نمودار نماد](docs/screenshots/symbol-en.png)](docs/screenshots/symbol-en.png) | [![پرتفوی](docs/screenshots/portfolio-en.png)](docs/screenshots/portfolio-en.png) |
+| **اسکنر زنده** | **زیرساخت** |
+| [![اسکنر](docs/screenshots/scanner-en.png)](docs/screenshots/scanner-en.png) | [![زیرساخت](docs/screenshots/infrastructure-en.png)](docs/screenshots/infrastructure-en.png) |
 
-**نسخه:** `2.0.0-rc.2` — Release Candidate عملیاتی، بدون ثبت سفارش.
+[مشاهده هر هشت تصویر، از جمله تم روشن و ورود](docs/screenshots/README.fa.md).
 
-این پروژه مستقل از کارگزاری مفید است و برای دریافت و پایش پرتفوی، جمع‌آوری اطلاعات بازار سرمایه ایران و ارائه تحلیل و برنامه تصمیم‌گیری مشروط از طریق MCP و CLI طراحی شده است.
+## مستندات تفصیلی
 
-## امکانات
+| راهنما | فارسی | English |
+| --- | --- | --- |
+| معرفی محصول، فهرست قابلیت‌ها و آموزش کاربران | [مطالعه](docs/atlas/PRODUCT.fa.md) | [Read](docs/atlas/PRODUCT.en.md) |
+| نصب، پیش‌نیازها، شبکه و ورود اولیه | [مطالعه](docs/atlas/INSTALL.fa.md) | [Read](docs/atlas/INSTALL.en.md) |
+| مدیریت، راهکار خطاها، Backup و Recovery | [مطالعه](docs/atlas/OPERATIONS.fa.md) | [Read](docs/atlas/OPERATIONS.en.md) |
+| معماری، سرویس‌ها، ۳۱ ابزار MCP، API و امنیت | [مطالعه](docs/atlas/REFERENCE.fa.md) | [Read](docs/atlas/REFERENCE.en.md) |
+| گالری تصاویر | [مشاهده](docs/screenshots/README.fa.md) | [View](docs/screenshots/README.md) |
 
-- گزارش ذخیره‌شده پرتفوی واقعی، تحلیل دارایی‌ها و تمرکز سرمایه.
-- Market Scanner، تاریخچه SQLite/WAL، تحقیق تکنیکال، نسبت‌های بنیادی و NAV.
-- ۳۱ ابزار MCP در استقرار آزموده‌شده، CLI مستقل از Tunnel.
-- محاسبه حجم فرضی معامله، بودجه مشترک نقدینگی و ریسک معاملات جدید، کنترل تازگی و تطبیق سطوح معاملاتی.
-- Action Plan مشروط؛ امکان توقف و اعلام نبود فرصت واجد شرایط.
-- Authentication Guard، پنل HTTPS، WAL Keeper، Backup و Recovery.
+[یادداشت انتشار](docs/RELEASE_3.0.0-rc.1.md) · [سورس هسته](production-src/) · [Schema دیتابیس](database/) · [نمونه Systemd](config/systemd/) · [آزمون هسته](tests/).
 
-## استفاده روی میزبان پیکربندی‌شده
+## CLI و بررسی وضعیت
 
 ```bash
 portfolio verify
+portfolio health
+portfolio dashboard --once
 portfolio report
-portfolio analysis
-portfolio risk
-portfolio operational
-portfolio strategies
-portfolio plan
-portfolio call get_release_status
+portfolio call get_symbol_research --args '{"symbol":"وبملت"}'
+portfolio schema get_action_plan
+portfolio-control-admin status
 ```
 
-`portfolio dashboard` یک نمایش زنده است؛ با Ctrl+C خارج شوید.
-همه مبالغ ورودی CLI به ریال هستند. برای برنامه با نقدینگی، پارامتر `available_cash_irr` را از مبلغ قابل تخصیص معتبر وارد کنید. سیستم نقدینگی کارگزاری را حدس نمی‌زند.
+CLI محلی و پنل به فعال بودن Tunnel خارجی وابسته نیستند. پاسخ Endpoint محلی MCP به‌تنهایی اتصال موفق افزونه بیرونی را تأیید نمی‌کند.
 
-## سورس و استقرار
+## شواهد عملیاتی و محدودیت‌ها
 
-- [سورس مرجع](production-src/): شش مؤلفه Production و CLI.
-- [نمونه‌های systemd](config/systemd/): فقط الگوهای قابل بازبینی؛ آماده نصب کورکورانه نیستند.
-- [تنظیمات نمونه](config/auth-url.env.example): آدرس HTTPS باید در میزبان به‌صورت خصوصی پیکربندی شود.
-- [طرح دیتابیس بازار](database/market-schema.sql) و [طرح دیتابیس Research](database/research-schema.sql): فاقد اطلاعات حساب.
-- [راهنمای انتشار و استقرار](docs/RELEASE_2.0.0-rc.2.md).
-- [تست‌های آفلاین](tests/test_operational_release.py).
+- ارتقای ATLAS روی Agent: موفق؛ HTTPS/RBAC، Snapshot شامل ۱۶۱۲ نماد، نقشه بازده ۱۲۸۲ نماد، خواندن ۹۰ کندل و IPC مرورگر و Auth.
+- [فرایند انتشار](https://github.com/Majid-Mahzarnia/mofid-mcp/actions/runs/48596572754): Self-test، بسته‌بندی سورس، هش و آپلود پنج فایل موفق.
+- [فرایند تصویربرداری](https://github.com/Majid-Mahzarnia/mofid-mcp/actions/runs/48597619717): اجرای واقعی Chromium دسکتاپ با داده آزمایشی، ناوبری و ثبت هشت تصویر موفق.
+- نصب کامل Ubuntu خام، تست موبایل، ورود تازه واقعی مفید، ثبت Tunnel خارجی و ممیزی جامع امنیت باقی مانده‌اند. تأیید مستقل استراتژی معاملاتی ادعا نمی‌شود.
 
-مستندات و اسکریپت‌های نصب قدیمی مخزن برای نسخه‌های قبلی هستند. نصب کامل از صفر با این RC هنوز تأیید نشده است. پیش از نصب روی میزبان تازه، وابستگی‌ها، مسیرها، هویت سرویس‌ها، تنظیمات خصوصی، TLS و دسترسی‌ها را بررسی کنید.
+رمز مدیر را قوی و یکتا انتخاب کن، Fingerprint گواهی Self-Signed را مستقل تطبیق بده و دسترسی شبکه را محدود کن. رمز، Token، کلید خصوصی، گزارش واقعی حساب و دیتابیس عملیاتی نباید در GitHub قرار گیرند.
 
-## محدودیت‌های مهم
-
-داده‌ها ممکن است ذخیره‌شده یا قدیمی باشند. این نسخه فقط پشتیبان تصمیم‌گیری است؛ سفارش خرید یا فروش واقعی ثبت نمی‌کند. قیمت اجرایی، نقدینگی حساب، اجرای حد ضرر، هزینه‌های واقعی و سودآوری آینده تضمین نشده‌اند. اعتبارسنجی تاریخی اکتشافی است و تأیید مستقل استراتژی معاملاتی، ممیزی جامع امنیت و نصب تازه هنوز تکمیل نشده‌اند.
-
-در آزمون عملیاتی گزارش‌شده، Action Plan ده نامزد را بررسی و همه را رد کرد: نه سهم به دلیل نبود مقاومت تاریخی مناسب و یک صندوق به دلیل نبود مدل اختصاصی. این نتیجه نباید با تضمین کیفیت یا سودآوری الگوریتم اشتباه شود.
-
-این پروژه محصول رسمی کارگزاری مفید نیست.
-
-
-## نصب تک‌دستوری
-
-```bash
-curl -fsSLo one-click-install.sh https://github.com/Majid-Mahzarnia/mofid-mcp/releases/download/v2.0.0-rc.2/one-click-install.sh && sudo bash one-click-install.sh
-```
-
-Dedicated fresh Ubuntu host only. Interactive authentication is required. No automatic trading or public MCP exposure.
+نسخه هسته برای سازگاری 2.0.0-rc.2 باقی مانده است. مستندات قدیمی نصب هسته و Release نسخه 2 برای مراجعه تاریخی‌اند؛ مسیر نصب یکپارچه جدید، Release نسخه 3 است. مستندات main می‌توانند از آرشیو ثابت Release جدیدتر باشند.
