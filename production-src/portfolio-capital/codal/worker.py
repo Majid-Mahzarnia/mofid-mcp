@@ -168,7 +168,7 @@ def run(map_path,out,isin,budget,client,now,scheduled=False):
             counts={t:db.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] for t in ("queue","runs","requests","versions","sightings")}
             require(counts["versions"]==before+new_versions,"VERSION_COUNT_MISMATCH")
             cands=[]
-            for (raw,) in db.execute("SELECT record_json FROM versions WHERE isin=? AND status='STRICT_TITLE_AND_NAME_CANDIDATE' ORDER BY publication_at DESC LIMIT 20",(isin,)):
+            for (raw,) in db.execute("SELECT record_json FROM versions WHERE isin=? AND status='STRICT_TITLE_AND_NAME_CANDIDATE' AND substr(publication_at,1,10)>=? ORDER BY publication_at DESC LIMIT 20",(isin,s.cutoff(now).isoformat())):
                 cands.append(json.loads(raw)["strict_candidate"])
             summary={"schema_version":"capital.codal.worker.1","version":VERSION,"run_id":rid,"symbol":symbol,"isin":isin,"status":status,"previous_status":previous,"requests":client.count,"new_versions":new_versions,"versions_before":before,"sqlite_counts":counts,"boundary":boundary,"head_recheck_pass":status in ("BOUNDARY_RECHECK_PASS","EMPTY_HEAD_RECHECK_PASS"),"stop_reason":reason,"decision":"NO_TRADE","ranking_eligible":False,"complete_six_month_coverage":False,"official_isin_mapping_verified":False,"restatement_chain_verified":False,"strict_candidates":cands,"queue_status_counts":dict(db.execute("SELECT status,COUNT(*) FROM queue GROUP BY status"))}
             d.write_new(out/("worker-run-%06d.json"%rid),summary)
