@@ -5,6 +5,7 @@ on:
     paths:
       - 'production-src/portfolio-capital/codal/**'
       - 'tests/test_capital_codal.py'
+      - 'tests/test_capital_codal_statements.py'
       - '.github/workflows/capital-codal.yml'
   workflow_dispatch:
 permissions:
@@ -21,6 +22,9 @@ jobs:
         run: |
           git diff --exit-code 3e78d6ae7386ed04bf36fde141f5baf7425effe3 HEAD -- production-src/portfolio-mcp production-src/portfolio-status production-src/mofid-agent production-src/portfolio-research production-src/portfolio-capital/engine.py production-src/portfolio-capital/dashboard production-src/portfolio-capital/mcp production-src/portfolio-capital/scheduler database control-center/one-click-install.sh
           bash -n production-src/portfolio-capital/codal/audit-live.sh
-          python3 -m py_compile production-src/portfolio-capital/codal/discovery.py
+          bash -n production-src/portfolio-capital/codal/statement-live.sh
+          python3 -m py_compile production-src/portfolio-capital/codal/*.py
       - name: Test bounded discovery and fail-closed behavior with synthetic data
-        run: python3 tests/test_capital_codal.py -v
+        run: |
+          python3 tests/test_capital_codal.py -v
+          python3 tests/test_capital_codal_statements.py -v
