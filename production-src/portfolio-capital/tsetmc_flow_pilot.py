@@ -49,22 +49,22 @@ def integer(v):
     require(type(v) in (int,float) and math.isfinite(v) and 0<=v<=10**20,"FLOW_NUMERIC")
     require(type(v) is int or (v.is_integer() and v<=2**53-1),"FLOW_INTEGER_PRECISION")
     return int(v)
-def key(r,today):
+def key(r,today,code=t.CODE):
     require(isinstance(r,dict),"FLOW_ROW")
-    t.identity_code(r.get("insCode"))
+    require(isinstance(code,str) and re.fullmatch(r"[0-9]{1,20}",code) and type(r.get("insCode")) in (str,int) and str(r["insCode"])==code,"INSTRUMENT_CODE_MISMATCH")
     d=t.day(r.get("recDate"));require(d<=today,"FLOW_FUTURE_DATE")
     return d.isoformat()
-def record(r,today):
-    d=key(r,today)
+def record(r,today,code=t.CODE):
+    d=key(r,today,code)
     return {"date":d,**{k:integer(r.get(k)) for k in FIELDS}}
-def history(obj,today,first,last):
+def history(obj,today,first,last,code=t.CODE):
     require(isinstance(obj,dict) and isinstance(obj.get("clientType"),list),"FLOW_LIST")
     raw=obj["clientType"];require(0<len(raw)<=MAX_ROWS,"FLOW_ROW_LIMIT")
     seen=set();rows={}
     for r in raw:
-        d=key(r,today)
+        d=key(r,today,code)
         require(d not in seen,"FLOW_DUPLICATE_DATE");seen.add(d)
-        if first<=d<=last and d<today.isoformat():rows[d]=record(r,today)
+        if first<=d<=last and d<today.isoformat():rows[d]=record(r,today,code)
     return rows,len(raw)
 def comparison(price,flow):
     if flow is None:return {"status":"FLOW_MISSING","metrics":None}
@@ -99,13 +99,14 @@ def windows(dates,items):
           "buyer_power_observations":len(powers),"mean_daily_buyer_power":sum(powers)/n if full and len(powers)==n else None}
     return out
 class Client:
-    def __init__(self,out):
-        self.out=out;self.requests=[];self.last=None
+    def __init__(self,out,code=t.CODE):
+        require(isinstance(code,str) and re.fullmatch(r"[0-9]{1,20}",code),"INSTRUMENT_CODE_SCOPE")
+        self.code=code;self.out=out;self.requests=[];self.last=None
         self.opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),t.NoRedirect(),urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     def get(self,name,day=None):
         require((name=="flow-history" and day is None) or (name=="flow-day" and isinstance(day,str) and dt.date.fromisoformat(day).isoformat()==day),"ENDPOINT_SCOPE")
         require(len(self.requests)<2 and name not in {x["name"] for x in self.requests},"REQUEST_BUDGET")
-        endpoint="ClientType/GetClientTypeHistory/"+t.CODE+("/"+day.replace("-","") if day else "")
+        endpoint="ClientType/GetClientTypeHistory/"+self.code+("/"+day.replace("-","") if day else "")
         if self.last is not None:time.sleep(max(0,5-(time.monotonic()-self.last)))
         r={"name":name,"endpoint":endpoint,"started_at":dt.datetime.now(dt.timezone.utc).isoformat(),"status":"IN_FLIGHT"}
         self.requests.append(r);self.last=time.monotonic()
