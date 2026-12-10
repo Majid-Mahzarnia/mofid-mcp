@@ -76,7 +76,8 @@ def summary(report,now):
         "decision":"NO_TRADE","forecast_status":"UNKNOWN","trade_actions_available":False,
         "universe":len(rows),"paths":dict(paths),"identities":dict(identities),"liquidity":dict(liqs),
         "top":top_groups,"top_method":"POSITIVE_OBSERVED_5_BAR_RETURN_DESC_CURRENT_NO_OBSERVED_GAPS",
-        "rows":rows,"validation":validation,"market_regime":"UNKNOWN"}
+        "rows":rows,"validation":validation,"market_regime":"UNKNOWN",
+        "lifecycle":{"status":text(report.get("opportunity_lifecycle",{}).get("status"),48),"change_count":len(report.get("opportunity_lifecycle",{}).get("changes",[]))}}
 
 def secure_read(path):
     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
@@ -107,9 +108,15 @@ def publish(d,target=TARGET):
         if os.path.exists(tmp):os.unlink(tmp)
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--report",required=True,type=Path)
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--report",type=Path)
+    mode.add_argument("--invalidate",action="store_true")
     a=p.parse_args()
-    if os.geteuid()!=0 or a.report.name!="capital-latest.json":p.error("Root and independent market report required")
+    if os.geteuid()!=0 or (a.report and a.report.name!="capital-latest.json"):p.error("Root and independent market report required")
+    if a.invalidate:
+        publish({"schema_version":"capital.dashboard.1","status":"UNAVAILABLE","decision":"NO_TRADE","forecast_status":"UNKNOWN","trade_actions_available":False})
+        print("CAPITAL_DASHBOARD_INVALIDATED")
+        return 0
     try:
         d=summary(secure_read(a.report),dt.datetime.now(dt.timezone.utc))
         publish(d)
