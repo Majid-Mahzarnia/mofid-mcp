@@ -53,4 +53,9 @@ class Tests(unittest.TestCase):
             with patch.object(b,"enabled"),patch.object(b.w,"locked",no_lock),patch.object(b.w,"connect",side_effect=lambda p:sqlite3.connect(":memory:")),patch.object(b.w,"gate"),patch.object(b,"counts",return_value={"pending":0,"completed":600,"requests":2397}),patch.object(b.w,"work") as work:
                 self.assertEqual(b.execute(root),0);work.assert_not_called()
             self.assertEqual(b.json.loads((root/b.HOLD).read_text())["reason"],"INITIAL_QUEUE_EXHAUSTED")
+    def test_quarantine_is_progress_not_completion(self):
+        before={"pending":596,"completed":3,"quarantined":1,"requests":11}
+        self.assertTrue(b.progress(before,{"pending":595,"completed":3,"quarantined":2,"requests":13}))
+        self.assertFalse(b.progress(before,{"pending":595,"completed":3,"quarantined":2,"requests":11}))
+        self.assertFalse(b.progress(before,{"pending":595,"completed":5,"quarantined":0,"requests":15}))
 if __name__=="__main__":unittest.main()

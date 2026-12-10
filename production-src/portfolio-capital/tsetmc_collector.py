@@ -126,6 +126,10 @@ def init(root):
                 i=x["isin"];status="IDENTITY_READY" if i in seeds else ("PENDING_IDENTITY" if x["ins_code"] else "MISSING_MAPPING")
                 db.execute("INSERT INTO queue VALUES (?,?,?,?,?,?,NULL,NULL)",(i,x["symbol"],x["ins_code"],x["status"],status,seeds[i][0] if i in seeds else None))
     print("QUEUE_INITIALIZED: 609; IDENTITY_READY=3; PENDING_IDENTITY=597; MISSING_MAPPING=9",flush=True)
+class GeometryReview(ValueError):
+    def __init__(self,dates):
+        super().__init__("EXECUTED_PRICE_GEOMETRY")
+        self.dates=tuple(sorted(dates))
 def row_record(obj,code,today):
     require(isinstance(obj,dict) and c.code(obj.get("insCode"))==code,"DAILY_IDENTITY")
     day=t.day(obj.get("dEven"));require(day<=today,"FUTURE_DATE")
@@ -134,15 +138,21 @@ def row_record(obj,code,today):
     if vol==0 or trades==0:
         require(vol==trades==0,"TRADE_VOLUME_CONFLICT");status="NO_TRADES"
     else:
-        require(0<l<=o<=h and l<=last<=h and close>0,"EXECUTED_PRICE_GEOMETRY")
+        if not (0<l<=o<=h and l<=last<=h and close>0):raise GeometryReview([day.isoformat()])
         status="TRADED" if l<=close<=h else "TRADED_CLOSING_OUTSIDE_RANGE"
     return day.isoformat(),status,*v
 def history(obj,code,today):
     require(isinstance(obj,dict) and isinstance(obj.get("closingPriceDaily"),list),"DAILY_LIST")
     raw=obj["closingPriceDaily"];require(0<len(raw)<=10000,"DAILY_LIMIT")
-    all_rows={}
+    all_rows={};seen=set();bad=[]
     for x in raw:
-        v=row_record(x,code,today);require(v[0] not in all_rows,"DUPLICATE_DATE");all_rows[v[0]]=v
+        try:
+            v=row_record(x,code,today);date=v[0]
+        except GeometryReview as exc:
+            date=exc.dates[0];bad.append(date);v=None
+        require(date not in seen,"DUPLICATE_DATE");seen.add(date)
+        if v is not None:all_rows[date]=v
+    if bad:raise GeometryReview(bad)
     cutoff=(today-dt.timedelta(days=190)).isoformat()
     rows={k:v for k,v in all_rows.items() if cutoff<=k<today.isoformat()}
     traded={k:v for k,v in rows.items() if v[1]!="NO_TRADES"}
@@ -184,6 +194,15 @@ def gate(db):
     interrupted(db)
     require(not db.execute("SELECT 1 FROM queue WHERE status LIKE 'BLOCKED%' LIMIT 1").fetchone(),"BLOCKED_QUEUE_REVIEW_REQUIRED")
     require(not db.execute("SELECT 1 FROM requests WHERE status!='CAPTURED' LIMIT 1").fetchone(),"REQUEST_REVIEW_REQUIRED")
+    for item in db.execute("SELECT isin,reason,summary_json FROM queue WHERE status='QUARANTINED_GEOMETRY'"):
+        i,why,raw=item
+        summary=json.loads(raw)
+        req=db.execute("SELECT status,sha256 FROM requests WHERE isin=? AND purpose='daily'",(i,)).fetchone()
+        require(why=="EXECUTED_PRICE_GEOMETRY" and summary["isin"]==i and summary["status"]=="QUARANTINED_GEOMETRY"
+            and summary["raw_basis_verified"] is False and summary["ranking_eligible"] is False and summary["automatic_retry"] is False
+            and summary["invalid_count"]==len(summary["invalid_dates"])>0
+            and req is not None and tuple(req)==("CAPTURED",summary["daily_sha256"])
+            and not db.execute("SELECT 1 FROM daily_candidates WHERE isin=? LIMIT 1",(i,)).fetchone(),"QUARANTINE_STATE_REVIEW")
     return meta
 class Client:
     def __init__(self,db,root):
@@ -225,6 +244,18 @@ class Client:
                 status=exc.code;exc.close();exc=ValueError("HTTP_STOP_"+str(status))
             with self.db:self.db.execute("UPDATE requests SET status='BLOCKED_SOURCE',http=?,reason=? WHERE id=?",(status,reason(exc),rid))
             raise exc
+def quarantine_geometry(db,i,pin,dates):
+    require(isinstance(pin,str) and re.fullmatch(r"[a-f0-9]{64}",pin) and dates and len(dates)<=10000 and len(set(dates))==len(dates),"QUARANTINE_EVIDENCE")
+    require(all(dt.date.fromisoformat(k).isoformat()==k for k in dates),"QUARANTINE_DATES")
+    request=db.execute("SELECT status,sha256 FROM requests WHERE isin=? AND purpose='daily'",(i,)).fetchone()
+    require(request is not None and tuple(request)==("CAPTURED",pin),"QUARANTINE_CAPTURE")
+    require(not db.execute("SELECT 1 FROM daily_candidates WHERE isin=? LIMIT 1",(i,)).fetchone(),"QUARANTINE_EXISTING_CANDIDATES")
+    summary={"isin":i,"status":"QUARANTINED_GEOMETRY","reason":"EXECUTED_PRICE_GEOMETRY",
+        "daily_sha256":pin,"invalid_dates":list(dates),"invalid_count":len(dates),
+        "raw_basis_verified":False,"ranking_eligible":False,"automatic_retry":False}
+    with db:
+        require(db.execute("UPDATE queue SET status='QUARANTINED_GEOMETRY',summary_json=?,reason='EXECUTED_PRICE_GEOMETRY' WHERE isin=? AND status IN ('RUNNING','BLOCKED_SOURCE_REVIEW')",(encoded(summary).decode(),i)).rowcount==1,"QUARANTINE_TRANSITION")
+    print("SYMBOL_QUARANTINED:",json.dumps(summary,ensure_ascii=False),flush=True)
 def collect(db,client,row):
     i=row["isin"];code=row["ins_code"];today=now().astimezone(t.TEHRAN).date()
     with db:
@@ -238,7 +269,11 @@ def collect(db,client,row):
             body=read_raw(client.root/"evidence"/(i+"-identity-seed.json"),row["identity_sha256"])
             require(c.confirm(json.loads(body),dict(row))=="EXACT_INFO_IDENTITY_MATCH","SEED_REPLAY")
         obj,pin=client.get(row,"daily")
-        rows,traded,returned=history(obj,code,today)
+        try:
+            rows,traded,returned=history(obj,code,today)
+        except GeometryReview as exc:
+            quarantine_geometry(db,i,pin,exc.dates)
+            return True
         a,_=client.get(row,"adjustments");a=adjust(a,code,today)
         latest=max(traded)
         one,_=client.get(row,"single",latest)
@@ -276,9 +311,10 @@ def work(root,pilot):
             "queue_counts":dict(db.execute("SELECT status,COUNT(*) FROM queue GROUP BY status")),"request_counts":dict(db.execute("SELECT status,COUNT(*) FROM requests GROUP BY status")),
             "daily_candidate_rows":db.execute("SELECT COUNT(*) FROM daily_candidates").fetchone()[0],"requests_this_run":client.used,"request_budget":MAX_REQUESTS,
             "blocked":[dict(x) for x in db.execute("SELECT isin,symbol,status,reason FROM queue WHERE status LIKE 'BLOCKED%'")],
+            "quarantined":[dict(x) for x in db.execute("SELECT isin,symbol,status,reason FROM queue WHERE status='QUARANTINED_GEOMETRY' ORDER BY isin")],
             "missing_mapping":[dict(x) for x in db.execute("SELECT isin,symbol FROM queue WHERE status='MISSING_MAPPING' ORDER BY isin")],
             "decision":"NO_TRADE","ranking_eligible":False,"raw_basis_verified":False,"production_database_writes":0,"daily_raw_imports":0,
-            "limitations":["Pinned catalog snapshot; no periodic refresh or automated scheduling.","Candidate records only; no independent raw basis or corporate action completeness verification.","Interrupted or failed request blocks subsequent collection; no automatic retry."]}
+            "limitations":["Pinned catalog snapshot; no periodic refresh or automated scheduling.","Candidate records only; no independent raw basis or corporate action completeness verification.","Interrupted or failed request blocks subsequent collection; no automatic retry. Captured daily geometry defects quarantine the entire symbol without inserting candidates."]}
         out=root/("status-"+str(time.time_ns())+".json");save_new(out,encoded(report))
         print("TSETMC_COLLECTOR:",json.dumps(report,ensure_ascii=False,indent=2),flush=True)
         if pilot:ok=ok and all(db.execute("SELECT status FROM queue WHERE isin=?",(i,)).fetchone()[0]=="DAILY_CANDIDATES_ONLY" for i in PILOT)

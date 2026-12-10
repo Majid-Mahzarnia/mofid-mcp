@@ -47,4 +47,25 @@ class Tests(unittest.TestCase):
             db.execute("INSERT INTO queue VALUES ('x','s','1','candidate','RUNNING',NULL,NULL,NULL)")
             db.execute("INSERT INTO daily_candidates VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",("x",*v,"hash"))
             self.assertEqual(db.execute("SELECT closing_price,last_price FROM daily_candidates").fetchone(),(105,108))
+    def test_geometry_does_not_mask_identity_or_duplicate(self):
+        bad=row(priceFirst=0)
+        with self.assertRaises(p.GeometryReview) as cm:
+            p.history({"closingPriceDaily":[bad,row(dEven=20261208)]},CODE,TODAY)
+        self.assertEqual(cm.exception.dates,("2026-12-09",))
+        with self.assertRaisesRegex(ValueError,"DAILY_IDENTITY"):
+            p.history({"closingPriceDaily":[bad,row(insCode="1")]},CODE,TODAY)
+        with self.assertRaisesRegex(ValueError,"DUPLICATE_DATE"):
+            p.history({"closingPriceDaily":[bad,row()]},CODE,TODAY)
+    def test_quarantine_keeps_captured_evidence_without_candidates(self):
+        with sqlite3.connect(":memory:") as db:
+            db.executescript(p.SCHEMA)
+            db.execute("INSERT INTO queue VALUES ('x','s','1','candidate','RUNNING',NULL,NULL,NULL)")
+            pin="a"*64
+            db.execute("INSERT INTO requests(isin,purpose,endpoint,started_at,status,sha256) VALUES ('x','daily','e','t','CAPTURED',?)",(pin,))
+            p.quarantine_geometry(db,"x",pin,["2026-12-09"])
+            status,summary=db.execute("SELECT status,summary_json FROM queue").fetchone()
+            self.assertEqual(status,"QUARANTINED_GEOMETRY")
+            self.assertFalse(p.json.loads(summary)["ranking_eligible"])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM daily_candidates").fetchone()[0],0)
+            self.assertEqual(db.execute("SELECT status FROM requests").fetchone()[0],"CAPTURED")
 if __name__=="__main__":unittest.main()

@@ -11,7 +11,7 @@ import tsetmc_collector as w
 HOLD="bootstrap-hold.json"
 ENABLED="bootstrap-enabled.json"
 PENDING=("IDENTITY_READY","PENDING_IDENTITY")
-KNOWN=set(PENDING)|{"DAILY_CANDIDATES_ONLY","MISSING_MAPPING"}
+KNOWN=set(PENDING)|{"DAILY_CANDIDATES_ONLY","MISSING_MAPPING","QUARANTINED_GEOMETRY"}
 def fsync_dir(root):
     fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
     try:os.fsync(fd)
@@ -36,12 +36,15 @@ def counts(db):
     q=dict(db.execute("SELECT status,COUNT(*) FROM queue GROUP BY status"))
     w.require(set(q)<=KNOWN and sum(q.values())==609,"QUEUE_STATUS_REVIEW")
     return {"pending":sum(q.get(k,0) for k in PENDING),"completed":q.get("DAILY_CANDIDATES_ONLY",0),
-        "requests":db.execute("SELECT COUNT(*) FROM requests").fetchone()[0]}
+        "quarantined":q.get("QUARANTINED_GEOMETRY",0),"requests":db.execute("SELECT COUNT(*) FROM requests").fetchone()[0]}
 def progress(before,after):
     done=after["completed"]-before["completed"]
+    quarantined=after.get("quarantined",0)-before.get("quarantined",0)
     used=after["requests"]-before["requests"]
-    return (0<done<=2 and 3*done<=used<=w.MAX_REQUESTS
-            and before["pending"]-after["pending"]==done)
+    resolved=done+quarantined
+    return (done>=0 and quarantined>=0 and 0<resolved<=2
+            and 3*done+quarantined<=used<=w.MAX_REQUESTS
+            and before["pending"]-after["pending"]==resolved)
 def execute(root):
     enabled(root)
     with w.locked(root):
