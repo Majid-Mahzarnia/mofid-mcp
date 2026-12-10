@@ -395,7 +395,8 @@ def analyze(db_path,snapshot_path,now,policy_config=None):
                 if day<today and all(finite(x) for x in row[1:]) and 0<row[3]<=min(row[1],row[4])<=max(row[1],row[4])<=row[2] and row[5]>0:
                     dates.append(day);break
             except (ValueError,TypeError,OverflowError,OSError):continue
-    asof=max(dates) if dates else today-dt.timedelta(days=1)
+    if not dates:raise ValueError("NO_COMPLETED_MARKET_DATA")
+    asof=max(dates)
     results={}
     for isin,symbol,group in universe:
         if not isinstance(isin,str) or not ISIN.fullmatch(isin):
@@ -423,7 +424,8 @@ def analyze(db_path,snapshot_path,now,policy_config=None):
        "rankings":{name:{"status":"UNAVAILABLE_NO_VALIDATED_FORECAST","items":[]} for name in
           ("capital_safety","monthly_profit_probability","net_return","risk_adjusted_return","profit_above_10",
            "entry_quality","portfolio_replacement","final_decision")},
-       "source_timestamp":asof.isoformat(),"source_fingerprint":fingerprint,"snapshot_quality":quality,
+       "source_timestamp":asof.isoformat(),"market_data_age_calendar_days":(today-asof).days,
+       "source_fingerprint":fingerprint,"snapshot_quality":quality,
        "data_quality":{"universe":len(universe),"adjusted_rows_in_universe":len(rows),"rows_by_adjustment":counts,"source_table_record_counts":inventory,
           "symbols_with_completed_history":sum(x.get("valid_completed_bars",0)>1 for x in results.values()),
           "calendar_55_filter_passed":filter_pass},
@@ -478,7 +480,9 @@ def main():
         # exception details in output. The original source databases are untouched.
         failed={"schema_version":SCHEMA_VERSION,"model_version":VERSION,"generated_at":utc_now().isoformat(),
                 "decision":"NO_TRADE","validation_status":"INSUFFICIENT_EVIDENCE",
-                "confidence":"UNKNOWN","error_type":type(e).__name__,"final_ranking":[]}
+                "confidence":"UNKNOWN","error_type":type(e).__name__,
+                "failure_code":str(e) if re.fullmatch(r"[A-Z0-9_:]{1,80}",str(e)) else "RESEARCH_RUN_FAILED",
+                "final_ranking":[]}
         try:atomic_write(target,failed)
         except Exception:pass
         print(json.dumps(failed),file=sys.stderr)
