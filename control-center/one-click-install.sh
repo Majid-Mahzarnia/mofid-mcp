@@ -603,6 +603,9 @@ http {{
     access_log off;
     client_body_temp_path {rundir}/client;
     proxy_temp_path {rundir}/proxy;
+    scgi_temp_path {rundir}/scgi;
+    uwsgi_temp_path {rundir}/uwsgi;
+    fastcgi_temp_path {rundir}/fastcgi;
     client_max_body_size 16k;
     client_header_timeout 10s;
     client_body_timeout 15s;
