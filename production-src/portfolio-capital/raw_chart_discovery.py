@@ -25,10 +25,46 @@ def trusted(url,host="tg.mofidonline.com"):
         p=urlsplit(url)
         return p.scheme=="https" and p.hostname==host and p.port in (None,443) and p.username is None and p.password is None
     except ValueError:return False
+def first_party_host(url):
+    try:
+        p=urlsplit(url)
+        host=p.hostname or ""
+        if p.scheme!="https" or p.port not in (None,443) or p.username is not None or p.password is not None:return None
+        if host=="mofidonline.com" or (len(host)<=100 and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?\.)+mofidonline\.com",host)):
+            return host
+    except ValueError:pass
+    return None
+def frame_origin_details(url):
+    host=first_party_host(url)
+    if host:return {"scheme":"https","first_party_host":host}
+    try:
+        p=urlsplit(url)
+        if p.scheme=="https" and p.hostname and p.username is None and p.password is None:
+            # Unknown hosts remain redacted; a digest can distinguish them.
+            import hashlib
+            return {"scheme":"https","host_sha256":hashlib.sha256(p.hostname.encode()).hexdigest()}
+        return {"scheme":p.scheme if p.scheme in ("about","blob","data","http","https") else "other"}
+    except ValueError:return {"scheme":"invalid"}
+def declared_first_party(frame):
+    host=first_party_host(frame.url)
+    parent=frame.parent_frame
+    if not host or parent is None or not trusted(parent.url):return False
+    try:
+        # Inspect only the embedding element in the already trusted parent.
+        # Its src origin, never its raw URL, is returned.
+        d=frame.frame_element().evaluate("""e => {
+          const r=e.getBoundingClientRect();
+          let origin=null;
+          try { origin=new URL(e.getAttribute('src')||'',e.ownerDocument.baseURI).origin; } catch {}
+          return {origin, visible:r.width>=200&&r.height>=100&&!!e.getClientRects().length};
+        }""")
+        return d.get("visible") is True and d.get("origin")=="https://"+host
+    except Exception:return False
 def frame_origin(url):
     if url in ("about:blank","about:srcdoc"):return "INHERITED_ABOUT"
     if trusted(url):return "UI_ORIGIN"
     if trusted(url,"mofidonline.com"):return "API_ORIGIN"
+    if first_party_host(url):return "FIRST_PARTY_SUBDOMAIN"
     try:
         p=urlsplit(url)
         if p.scheme=="https" and p.hostname and p.port in (None,443) and p.username is None and p.password is None:
@@ -40,6 +76,7 @@ def inspectable(frame,depth=0):
     if depth>=8:return False
     origin=frame_origin(frame.url)
     if origin in ("UI_ORIGIN","API_ORIGIN"):return True
+    if origin=="FIRST_PARTY_SUBDOMAIN":return declared_first_party(frame)
     if origin=="INHERITED_ABOUT" and frame.parent_frame is not None:
         return inspectable(frame.parent_frame,depth+1)
     return False
@@ -168,11 +205,14 @@ def observe():
                 for i,frame in enumerate(all_frames):
                     parent=frame.parent_frame
                     item={"frame":i,"parent":all_frames.index(parent) if parent in all_frames else None,
-                        "origin":frame_origin(frame.url),"inspectable":inspectable(frame)}
+                        "origin":frame_origin(frame.url),"origin_details":frame_origin_details(frame.url),"inspectable":inspectable(frame)}
                     frames.append(item)
                     if not item["inspectable"]:continue
                     try:
                         data=frame.evaluate(CONTROLS)
+                        # Recheck origin after the bounded read to discard navigation races.
+                        if not inspectable(frame) or frame_origin_details(frame.url)!=item["origin_details"]:
+                            item["review_error"]="FRAME_ORIGIN_CHANGED";continue
                         item["structure"]=data["structure"]
                         item["technical_controls"]=data["technical"]
                         item["truncated"]=data["truncated"]
@@ -189,7 +229,7 @@ def observe():
         "chart_requests_blocked":blocked,"chart_request_budget":MAX_CHART_REQUESTS,"stop_http_statuses":errors,
         "chart_responses":records,"frame_inventory":frames,"adjustment_and_timeframe_controls":controls,
         "raw_basis_verified":False,"daily_raw_imports":0,"database_writes":0,"ranking_eligible":False,"decision":"NO_TRADE",
-        "limitations":["Scanner-equivalent navigation; no control clicked or API request fabricated. Frame inspection is restricted to known UI/API and inherited about frames.","Request parameter alone does not establish price basis."]}
+        "limitations":["Scanner-equivalent navigation; no control clicked or API request fabricated. Frame inspection is restricted to known UI/API, inherited about frames, and visible first-party subdomain frames directly embedded by the trusted UI with matching declared origin.","Request parameter alone does not establish price basis."]}
 def main():
     p=argparse.ArgumentParser();p.add_argument("--output",type=Path,required=True);a=p.parse_args()
     require(Path.home()==HOME and os.geteuid()!=0,"SERVICE_IDENTITY_REQUIRED")

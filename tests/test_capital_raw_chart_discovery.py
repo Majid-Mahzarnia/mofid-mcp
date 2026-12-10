@@ -35,4 +35,24 @@ class Tests(unittest.TestCase):
         self.assertFalse(r.inspectable(Frame("about:blank")))
         self.assertFalse(r.inspectable(other))
         self.assertFalse(r.inspectable(Frame("blob:https://tg.mofidonline.com/unknown")))
+    def test_first_party_scope(self):
+        for url in ("https://charts.mofidonline.com/x?token=hidden","https://mofidonline.com/x"):
+            self.assertTrue(r.first_party_host(url))
+            self.assertNotIn("hidden",str(r.frame_origin_details(url)))
+        for url in ("https://mofidonline.com.evil.example","https://evil-mofidonline.com","https://charts.mofidonline.com:8443","https://x@charts.mofidonline.com","http://charts.mofidonline.com"):
+            self.assertIsNone(r.first_party_host(url))
+        self.assertNotIn("third.example",str(r.frame_origin_details("https://third.example/?token=hidden")))
+    def test_embedded_origin_and_size_required(self):
+        class Element:
+            def __init__(self,d):self.d=d
+            def evaluate(self,script):return self.d
+        class Frame:
+            def __init__(self,url,parent=None,d=None):self.url=url;self.parent_frame=parent;self.d=d
+            def frame_element(self):return Element(self.d)
+        parent=Frame(r.BASE)
+        origin="https://charts.mofidonline.com"
+        self.assertTrue(r.inspectable(Frame(origin+"/chart",parent,{"origin":origin,"visible":True})))
+        self.assertFalse(r.inspectable(Frame(origin,parent,{"origin":origin,"visible":False})))
+        self.assertFalse(r.inspectable(Frame(origin,parent,{"origin":r.BASE,"visible":True})))
+        self.assertFalse(r.inspectable(Frame(origin,Frame("https://evil.example"),{"origin":origin,"visible":True})))
 if __name__=="__main__":unittest.main()
