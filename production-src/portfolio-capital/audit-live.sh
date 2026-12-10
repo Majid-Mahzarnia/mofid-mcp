@@ -51,7 +51,15 @@ sandbox=(
 echo "========== 01 - IDENTICAL INPUT LEGACY RANKING =========="
 systemd-run --unit="capital-audit-baseline-$$" "${sandbox[@]}" /usr/bin/python3 -B "$SRC/portfolio-capital/baseline.py" --before "$RUN/installed-ranking.py" --after "$SRC/portfolio-status/statistical_ranking.py"
 echo "========== 02 - READ-ONLY FULL MARKET RESEARCH =========="
-systemd-run --unit="capital-audit-market-$$" "${sandbox[@]}" /usr/bin/python3 -B "$SRC/portfolio-capital/engine.py" --output "$OUT/capital-latest.json"
+extra=()
+if [[ $# -gt 0 ]]; then
+ [[ $# -eq 1 ]] || { echo "Optional argument: prior public capital-latest.json"; exit 1; }
+ prior=$(realpath -e -- "$1")
+ [[ "$prior" =~ ^/var/lib/portfolio-capital-audit/run-[A-Za-z0-9]+/results/capital-latest\.json$ && ! -L "$1" && -f "$prior" ]] || { echo "Invalid previous market report"; exit 1; }
+ [[ $(stat -c '%s' "$prior") -le 100663296 ]] || { echo "Previous report too large"; exit 1; }
+ extra=(--previous "$prior")
+fi
+systemd-run --unit="capital-audit-market-$" "${sandbox[@]}" /usr/bin/python3 -B "$SRC/portfolio-capital/engine.py" --output "$OUT/capital-latest.json" "${extra[@]}"
 echo "========== 03 - PRIVATE CACHED MCP PORTFOLIO =========="
 cd "$RUN"
 if runuser -u mofid-agent -g mofid-agent -G portfolio-mcp -- timeout 120s /usr/local/bin/portfolio call get_portfolio --output "$OUT/private-input.json" >"$RUN/portfolio-cli-status.log" 2>&1; then
@@ -94,7 +102,24 @@ for row in watch["items"][:30]:
          "forecast_status":row["forecast_status"],"actionable":row["actionable"]},ensure_ascii=False))
 print("FULL_WATCHLIST_IN_LOCAL_CAPITAL_REPORT")
 PY
-echo "========== 06 - EXISTING SERVICES =========="
+echo "========== 06 - OPPORTUNITY RESEARCH SUMMARY =========="
+/usr/bin/python3 -B - "$OUT/capital-latest.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1])); o=d["opportunity_research"]
+print("PATH_COUNTS:",json.dumps(o["path_counts"],ensure_ascii=False))
+print("PATH_IDENTITY_COUNTS:",json.dumps(o["path_identity_counts"],ensure_ascii=False))
+print("LIQUIDITY_COUNTS:",json.dumps(o["liquidity_counts"],ensure_ascii=False))
+print("OBSERVED_BREADTH_PROXY:",json.dumps(o["observed_primary_equity_breadth_proxy"],ensure_ascii=False))
+print("OFFICIAL_MARKET_REGIME:",o["official_market_regime"])
+life=d["opportunity_lifecycle"]
+print("LIFECYCLE:",life["status"],"CHANGES:",len(life["changes"]))
+for name in ("EMERGING_RESEARCH","ESTABLISHED_RESEARCH"):
+    rows=[r for r in o["paths"].get(name,[]) if r["identity"]=="PRIMARY_EQUITY_CANDIDATE"]
+    print(name,"PRIMARY_EQUITY_COUNT:",len(rows),"PREVIEW_NOT_RANKED:")
+    for r in rows[:15]:
+        print(json.dumps(r,ensure_ascii=False))
+PY
+echo "========== 07 - EXISTING SERVICES =========="
 for unit in mofid-browser portfolio-mcp portfolio-tunnel portfolio-control-center portfolio-control-gateway; do
  printf '%s: ' "$unit"; systemctl is-active "$unit.service" || true
 done
