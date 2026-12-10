@@ -73,7 +73,28 @@ c=s.get("historical_statistics",{}).get("calendar_3_months",{})
 v=s.get("temporal_proxy_validation",{}).get("22",{}).get("frozen_final_segment",{})
 print(json.dumps({"symbol":s.get("symbol"),"decision":s.get("decision","INSUFFICIENT_DATA"),"calendar_3m_positive_percent":c.get("positive_percent"),"calendar_3m_observations":c.get("observations"),"90_session_positive_percent":s.get("historical_statistics",{}).get("90",{}).get("positive_percent"),"22_bar_proxy_sample_size":p.get("sample_size"),"22_bar_proxy_unresolved":p.get("unresolved"),"22_bar_proxy_above_10_count":p.get("target10_exit_above_count"),"22_bar_proxy_touch_count":p.get("target10_intrabar_touch_count"),"temporal_final_status":v.get("status"),"forecast_status":s.get("forecast_status","UNKNOWN"),"reasons":s.get("reasons",[])},ensure_ascii=False))
 PY
-echo "========== 05 - EXISTING SERVICES =========="
+echo "========== 05 - SIX-MONTH COHORT AND EARLY OPPORTUNITIES =========="
+/usr/bin/python3 -B - "$OUT/capital-latest.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]))
+print("HISTORY_SCOPE:",json.dumps(d["history_scope"],ensure_ascii=False))
+for h,v in d["cross_sectional_research"]["horizons"].items():
+    groups=v["groups"]
+    print("HORIZON:",h,"TIME_BLOCKS:",v["market_time_blocks"],
+          "COHORTS:",len(groups),"SCHEDULED_ROWS:",sum(g["scheduled_rows"] for g in groups),
+          "RESOLVED_ROWS:",sum(g["resolved_rows"] for g in groups),
+          "UNRESOLVED_ROWS:",sum(g["unresolved_rows"] for g in groups),
+          "FORECAST:",v["forecast_status"])
+watch=d["new_opportunity_watchlist"]
+print("NEW_OPPORTUNITY_WATCHLIST_COUNT:",watch["count"])
+print("WATCHLIST_PREVIEW (first 30 ISINs, not ranked):")
+for row in watch["items"][:30]:
+    print(json.dumps({"symbol":row["symbol"],"isin":row["isin"],"observed_span_calendar_days":row["observed_span_calendar_days"],
+         "observed_returns":row["observed_returns"],"observed_positive_percent":row["observed_positive_percent"],
+         "forecast_status":row["forecast_status"],"actionable":row["actionable"]},ensure_ascii=False))
+print("FULL_WATCHLIST_IN_LOCAL_CAPITAL_REPORT")
+PY
+echo "========== 06 - EXISTING SERVICES =========="
 for unit in mofid-browser portfolio-mcp portfolio-tunnel portfolio-control-center portfolio-control-gateway; do
  printf '%s: ' "$unit"; systemctl is-active "$unit.service" || true
 done
