@@ -41,7 +41,7 @@ done
 echo "PUBLIC_DISCOVERY_READ_AS_NOBODY: PASS 7"
 echo "SOURCE_COMMIT: $(git -C "$ROOT" rev-parse HEAD)"
 echo "STATEMENT_PILOT_DIR: $RUN"
-echo "At most four HTML requests; no existing services, database or routing changes"
+echo "At most four reports and eight HTTPS requests including approved redirects; no existing services, database or routing changes"
 rc=0
 systemd-run --unit="capital-codal-statements-$$" --wait --collect --pipe \
  -p Type=oneshot -p User=nobody -p Group=nogroup -p NoNewPrivileges=yes \
@@ -50,7 +50,7 @@ systemd-run --unit="capital-codal-statements-$$" --wait --collect --pipe \
  -p RestrictSUIDSGID=yes -p CapabilityBoundingSet= -p RestrictAddressFamilies="AF_INET AF_INET6 AF_UNIX" \
  -p "ReadWritePaths=$RUN/results" \
  -p "InaccessiblePaths=/var/lib/portfolio-capital-engine /var/lib/portfolio-control-center /etc/portfolio /opt/mofid-agent /run/mofid-browser" \
- -p CPUQuota=50% -p Nice=15 -p MemoryMax=512M -p LimitFSIZE=32M -p TimeoutStartSec=180s \
+ -p CPUQuota=50% -p Nice=15 -p MemoryMax=512M -p LimitFSIZE=32M -p TimeoutStartSec=260s \
  /usr/bin/python3 -B "$RUN/statements.py" --source "$RUN/source" --output-dir "$RUN/results" || rc=$?
 echo "STATEMENT_PILOT_EXIT: $rc"
 echo "RESULT: $RUN/results/statement-pilot.json"
