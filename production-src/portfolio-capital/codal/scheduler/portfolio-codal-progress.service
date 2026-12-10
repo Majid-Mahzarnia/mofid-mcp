@@ -1,0 +1,34 @@
+[Unit]
+Description=ATLAS read-only Codal progress publication
+ConditionPathExists=/var/lib/portfolio-codal-collector/persistent-collection.sqlite3
+ConditionPathExists=/opt/portfolio-codal-collector/market-map.json
+
+[Service]
+Type=oneshot
+User=portfolio-codal
+Group=portfolio-codal
+UMask=0077
+StateDirectory=portfolio-codal-public
+StateDirectoryMode=0755
+ExecStart=/usr/bin/python3 -B /opt/portfolio-codal-collector/progress.py
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/portfolio-codal-collector
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+InaccessiblePaths=-/var/lib/portfolio-capital-engine -/var/lib/portfolio-control-center -/etc/portfolio -/opt/mofid-agent -/run/mofid-browser
+CPUQuota=20%
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=96M
+LimitFSIZE=1M
+TimeoutStartSec=20s
+Restart=no

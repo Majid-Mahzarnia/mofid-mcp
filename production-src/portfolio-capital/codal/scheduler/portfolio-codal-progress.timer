@@ -1,0 +1,11 @@
+[Unit]
+Description=ATLAS Codal aggregate progress refresh
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=10s
+Unit=portfolio-codal-progress.service
+
+[Install]
+WantedBy=timers.target
