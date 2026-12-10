@@ -36,4 +36,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(s["snapshot_closing_exact_matches"],1)
         self.assertEqual(s["snapshot_last_exact_matches"],1)
         self.assertEqual(s["snapshot_trade_value_exact_matches"],1)
+    def test_event_kind_numeric_and_string(self):
+        for v in (2,2.0,"2"):
+            d=r.event_kind(v)
+            self.assertEqual(d["corporate_type_code"],"2")
+            self.assertEqual(d["corporate_type_status"],"UNINTERPRETED_CODE")
+        self.assertEqual(r.event_kind(2.0)["corporate_type_source_type"],"float")
+    def test_unknown_event_kind_not_coerced(self):
+        for v in (None,True,2.5,float("nan"),float("inf"),10**20,{},[], "unexpected value"):
+            d=r.event_kind(v)
+            self.assertIsNone(d["corporate_type_code"])
+            self.assertEqual(d["corporate_type_status"],"UNKNOWN_CODE_REVIEW")
 if __name__=="__main__":unittest.main()

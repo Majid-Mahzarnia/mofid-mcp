@@ -45,6 +45,17 @@ def timestamp(v):
         x=dt.datetime.fromisoformat(v.replace("Z","+00:00"))
         return x if x.tzinfo is not None else None
     except (ValueError,TypeError,AttributeError):return None
+def event_kind(value):
+    # Descriptive metadata only: no corporate action semantics inferred.
+    code=None
+    if type(value) is int and abs(value)<=10**12:
+        code=str(value)
+    elif type(value) is float and math.isfinite(value) and abs(value)<=10**12 and value.is_integer():
+        code=str(int(value))
+    elif type(value) is str and re.fullmatch(r"[0-9A-Za-z_-]{1,24}",value):
+        code=value
+    return {"corporate_type_code":code,"corporate_type_source_type":type(value).__name__,
+            "corporate_type_status":"UNINTERPRETED_CODE" if code is not None else "UNKNOWN_CODE_REVIEW"}
 def replay(source,now):
     private_dir(source.parent);private_dir(source)
     m,mhash,_=read(source/"tsetmc-daily-pilot.json")
@@ -73,9 +84,7 @@ def replay(source,now):
         if not cut<=date<today.isoformat():continue
         a=t.number(r["pClosing"]);b=t.number(r["pClosingNotAdjusted"])
         require(a>0 and b>0,"ADJUSTMENT_VALUE")
-        kind=r.get("corporateTypeCode")
-        require(type(kind) in (str,int) and re.fullmatch(r"[0-9A-Za-z_-]{1,24}",str(kind)),"ADJUSTMENT_KIND")
-        events.append({"date":date,"corporate_type_code":str(kind),"pClosing":a,"pClosingNotAdjusted":b,"field_ratio":a/b})
+        events.append({"date":date,**event_kind(r.get("corporateTypeCode")),"pClosing":a,"pClosingNotAdjusted":b,"field_ratio":a/b})
     return captured,rows,events,{"manifest_sha256":mhash,"body_sha256":PIN,"identity":identity,"single_day_replay":True}
 def safe_number(x):
     return type(x) in (int,float) and math.isfinite(x) and 0<=x<=10**20
@@ -173,6 +182,7 @@ def run(source,db,now):
        "limitations":["Exact source values and ratios are descriptive, not an approval threshold.",
            "Broker snapshots may be intraday and may reflect different capture times; matching does not prove session finality.",
            "The meaning and completeness of adjustment fields, volume/value units and independent price basis remain unverified.",
+           "Unknown corporate type codes are retained as review states, never interpreted or used to validate raw prices.",
            "Zero-trade dates are retained separately; no synthetic candles or zero filling."]}
 def main():
     parser=argparse.ArgumentParser();parser.add_argument("--output",type=Path,required=True);a=parser.parse_args()
