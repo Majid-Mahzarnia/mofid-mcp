@@ -93,7 +93,8 @@ def inventory(d):
 def report_link(value):
     if not isinstance(value,str) or not value:return None
     if any(ord(x)<32 for x in value) or "\\" in value:return None
-    p=up.urlsplit(up.urljoin("https://www.codal.ir/",value))
+    try:p=up.urlsplit(up.urljoin("https://www.codal.ir/",value))
+    except ValueError:return None
     if p.scheme!="https" or p.netloc not in ("www.codal.ir","codal.ir") or p.fragment:return None
     if p.path not in ("/Reports/Decision.aspx","/Reports/Attachment.aspx","/Reports/Attachment_Partial.aspx"):return None
     return p.geturl()
@@ -128,8 +129,7 @@ def write_new(path,data):
     with os.fdopen(fd,"w",encoding="utf-8") as f:
         json.dump(data,f,ensure_ascii=False,allow_nan=False,separators=(",",":"));f.flush();os.fsync(f.fileno())
 
-def run(db,out,client):
-    rows=market_universe(db)
+def run(rows,out,client):
     report={"schema_version":"capital.codal.discovery.1","version":VERSION,
         "generated_at":dt.datetime.now(dt.timezone.utc).isoformat(),"universe":len(rows),
         "status":"DISCOVERY_ONLY","decision":"NO_TRADE","trade_actions_available":False,
@@ -147,7 +147,7 @@ def run(db,out,client):
         try:
             data,digest,size=client.get(path,params)
             record={"endpoint":path,"symbol":match[1] if match else None,"status":"RESPONSE_RECEIVED",
-                "sha256":digest,"bytes":size,"schema":inventory(data)}
+                "http_body_sha256":digest,"bytes":size,"schema":inventory(data)}
             # Store source response locally for manual schema verification.
             # No raw response is printed or placed in repository.
             raw_name="response-%02d.json"%client.count
@@ -170,8 +170,22 @@ def run(db,out,client):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--db",type=Path,default=DB)
-    p.add_argument("--output-dir",type=Path,required=True)
+    mode=p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--export-universe",type=Path)
+    mode.add_argument("--universe",type=Path)
+    p.add_argument("--output-dir",type=Path)
     a=p.parse_args()
-    if not a.output_dir.is_dir() or a.output_dir.is_symlink() or any(a.output_dir.iterdir()):p.error("Use a new empty isolated output directory")
-    return run(a.db,a.output_dir,Client())
+    if a.export_universe:
+        rows=market_universe(a.db)
+        # Only the public identity fields needed by the fixed sample query.
+        write_new(a.export_universe,{"universe":len(rows),"rows":[[r[0],r[1],None,r[3],None] for r in rows]})
+        print("PUBLIC_UNIVERSE_EXPORT:",len(rows))
+        return 0
+    if not a.output_dir or not a.output_dir.is_dir() or a.output_dir.is_symlink() or any(a.output_dir.iterdir()):p.error("Use a new empty isolated output directory")
+    if a.universe.stat().st_size>4*1024*1024:p.error("Universe input too large")
+    d=json.loads(a.universe.read_text())
+    rows=d["rows"]
+    if not isinstance(rows,list) or not 1<=len(rows)<=10000 or len(rows)!=d["universe"] or any(not isinstance(r,list) or len(r)!=5 or not isinstance(r[0],str) or not ISIN.fullmatch(r[0]) or not isinstance(r[1],str) or not isinstance(r[3],str) for r in rows):
+        p.error("Invalid public universe")
+    return run(rows,a.output_dir,Client())
 if __name__=="__main__":raise SystemExit(main())
