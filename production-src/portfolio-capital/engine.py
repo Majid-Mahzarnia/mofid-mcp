@@ -176,16 +176,18 @@ def features(rows, end):
           "distance_high20_pct":100*(c/hi-1)}
     return vals if all(finite(vals[k]) for k in FEATURES) else None
 
-def historical_proxy(rows,horizon,cost):
+def historical_proxy(rows,horizon,cost,feature_cache=None):
     # Deterministic disjoint outcome blocks, an unused session between blocks.
     # Signal close i, next observed bar open i+1, exit close i+horizon.
     # Observed bars are not a verified exchange-session calendar. Missing
     # sessions, halts, queues and executable prices remain unverified.
     samples=[]
+    if feature_cache is None:feature_cache={}
     for i in range(59,len(rows)-horizon,horizon+2):
+        if i not in feature_cache:feature_cache[i]=features(rows,i)
         entry=rows[i+1]; path=rows[i+1:i+horizon+1]; exit=path[-1]
         item={"signal_date":rows[i][0],"entry_date":entry[0],"exit_date":exit[0],
-              "features":features(rows,i),"status":"UNRESOLVED"}
+              "features":feature_cache[i],"status":"UNRESOLVED"}
         if any(r[5]<=0 for r in path):
             item["reason"]="ZERO_VOLUME_IN_HOLDING_WINDOW"
         else:
@@ -280,13 +282,18 @@ def load_market(path):
         db.execute("BEGIN")
         universe=db.execute("SELECT isin,symbol,asset_group FROM market_universe ORDER BY isin").fetchall()
         counts=dict(db.execute("SELECT adjusted,COUNT(*) FROM daily_candles GROUP BY adjusted"))
+        # Aggregate only; never query private account or portfolio tables.
+        available={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        inventory={}
+        for table in ("financial_history","financial_cache","money_flow_observations","money_flow_symbol_samples","fund_nav_observations","market_snapshots","technical_indicators","trade_level_history"):
+            inventory[table]=db.execute("SELECT COUNT(*) FROM "+table).fetchone()[0] if table in available else None
         if counts.get(1,0)>MAX_ROWS:raise ValueError("ROW_BUDGET_EXCEEDED")
         rows=db.execute("""SELECT c.isin,c.candle_time,c.open,c.high,c.low,c.close,c.volume
           FROM daily_candles c JOIN market_universe u ON u.isin=c.isin
           WHERE c.adjusted=1 ORDER BY c.isin,c.candle_time""").fetchall()
         if len(rows)>MAX_ROWS:raise ValueError("ROW_BUDGET_EXCEEDED")
         db.rollback()
-    return universe,rows,counts
+    return universe,rows,counts,inventory
 
 def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot):
     result={"isin":isin,"symbol":symbol,"asset_group":group,"stored_candles":len(rows),
@@ -329,10 +336,11 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot):
         # Calculate features once per distinct signal index across horizons/costs.
         result["historical_proxy"]={}
         result["scenario_matching"]={}
+        feature_cache={}
         for h in HORIZONS:
             result["historical_proxy"][str(h)]={}
             for name,cost in COSTS.items():
-                samples=historical_proxy(valid,h,cost)
+                samples=historical_proxy(valid,h,cost,feature_cache)
                 result["historical_proxy"][str(h)][name]=summarize_proxy(samples)
                 if h in (20,22) and name=="HIGH_COST":
                     result["scenario_matching"][str(h)]=similar_scenarios(samples,current)
@@ -348,7 +356,7 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot):
 def analyze(db_path,snapshot_path,now):
     today=now.astimezone(TEHRAN).date()
     snap,quality=snapshot_info(snapshot_path,now)
-    universe,rows,counts=load_market(db_path)
+    universe,rows,counts,inventory=load_market(db_path)
     if not universe:raise ValueError("EMPTY_UNIVERSE")
     digest=hashlib.sha256()
     groups={}
@@ -356,7 +364,8 @@ def analyze(db_path,snapshot_path,now):
     for u in universe:digest.update(json.dumps(u,ensure_ascii=False,allow_nan=False).encode()+b"\n")
     for isin,group in itertools.groupby(rows,key=lambda x:x[0]):
         g=[x[1:] for x in group];groups[isin]=g
-        for row in g:digest.update(json.dumps([isin,*row],allow_nan=False).encode()+b"\n")
+        for row in g:
+            digest.update(json.dumps([isin,*[x if finite(x) or isinstance(x,str) or x is None else repr(x) for x in row]],allow_nan=False).encode()+b"\n")
     dates=[]
     for g in groups.values():
         for row in reversed(g):
@@ -376,7 +385,7 @@ def analyze(db_path,snapshot_path,now):
     filter_pass=sum(x.get("calendar_filter",{}).get("passed") is True for x in results.values())
     return {"schema_version":SCHEMA_VERSION,"model_version":VERSION,"generated_at":now.isoformat(),
        "source_timestamp":asof.isoformat(),"source_fingerprint":fingerprint,"snapshot_quality":quality,
-       "data_quality":{"universe":len(universe),"adjusted_rows_in_universe":len(rows),"rows_by_adjustment":counts,
+       "data_quality":{"universe":len(universe),"adjusted_rows_in_universe":len(rows),"rows_by_adjustment":counts,"source_table_record_counts":inventory,
           "symbols_with_completed_history":sum(x.get("valid_completed_bars",0)>1 for x in results.values()),
           "calendar_55_filter_passed":filter_pass},
        "cost_assumptions":{k:dict(zip(("buy_rate","sell_rate","slippage_per_side"),v)) for k,v in COSTS.items()},
