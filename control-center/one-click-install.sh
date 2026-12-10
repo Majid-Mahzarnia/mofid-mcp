@@ -57,14 +57,13 @@ def dec_seed(name,value):return AESGCM(MFA_KEY.read_bytes()).decrypt(value[:12],
 def authenticate_mfa(name,role,code):
  with db() as c:
   c.execute('BEGIN IMMEDIATE');r=c.execute('SELECT encrypted,last_step FROM user_mfa WHERE name=?',(name,)).fetchone()
-  if not r:return role not in ('admin','operator')
+  if not r:return True
   step=check_totp(dec_seed(name,r['encrypted']),code,r['last_step'])
   if step is None:return False
   c.execute('UPDATE user_mfa SET last_step=? WHERE name=?',(step,name));return True
 def useradd(name,p,role,seed=None):
- if not re.fullmatch(r'[A-Za-z0-9_.-]{3,48}',name) or role not in ROLES or not 16<=len(p)<=256: raise ValueError('Invalid username, role or password (16+ characters)')
+ if not re.fullmatch(r'[A-Za-z0-9_.-]{3,48}',name) or role not in ROLES or not 4<=len(p)<=256: raise ValueError('Invalid username, role or password (4+ characters)')
  salt=secrets.token_hex(32)
- if role in ('admin','operator') and not seed:raise ValueError('MFA enrollment required')
  with db() as c:
   c.execute('INSERT INTO users VALUES(?,?,?,?)',(name,salt,digest(p,salt),role))
   if seed:c.execute('INSERT INTO user_mfa VALUES(?,?,-1)',(name,enc_seed(name,seed)))
@@ -75,7 +74,7 @@ def set_setting(key,value):
  if key not in SETTINGS or type(value) is not int or not SETTINGS[key][0]<=value<=SETTINGS[key][1]:raise ValueError('Invalid setting')
  with db() as c:c.execute('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,value))
 def rotate_user(name,password,role=None):
- if not isinstance(password,str) or not 16<=len(password)<=256:raise ValueError('Invalid password')
+ if not isinstance(password,str) or not 4<=len(password)<=256:raise ValueError('Invalid password')
  if role is not None and role not in ROLES:raise ValueError('Invalid role')
  salt=secrets.token_hex(32)
  with db() as c:
@@ -85,8 +84,6 @@ def rotate_user(name,password,role=None):
   if row['role']=='admin' and role not in (None,'admin') and c.execute("SELECT count(*) FROM users WHERE role='admin'").fetchone()[0]<=1:raise ValueError('Last admin')
   c.execute('UPDATE users SET salt=?,digest=?,role=? WHERE name=?',(salt,digest(password,salt),role or row['role'],name))
   seed=None
-  if (role or row['role']) in ('admin','operator') and not c.execute('SELECT 1 FROM user_mfa WHERE name=?',(name,)).fetchone():
-   seed=totp_seed();c.execute('INSERT INTO user_mfa VALUES(?,?,-1)',(name,enc_seed(name,seed)))
   c.execute('DELETE FROM sessions WHERE name=?',(name,))
  return seed
 def reauth(u,pw):
@@ -281,7 +278,7 @@ class H(BaseHTTPRequestHandler):
     name=b.get('name','');pw=b.get('password','')
     if not isinstance(name,str) or not isinstance(pw,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{3,48}',name) or len(pw)>256:return self.fail(400,'Invalid login')
     now=time.time()
-    if not rate('ip:'+self.ip(),12,60) or not rate('account:'+name.casefold(),8,60):return self.fail(429,'Try again later')
+    if not rate('ip:'+self.ip(),12,60) or not rate('account:'+name.casefold(),5,300):return self.fail(429,'Try again later')
     with db() as c:r=c.execute('SELECT * FROM users WHERE name=?',(name,)).fetchone()
     check=digest(pw,r['salt'] if r else '00'*32)
     if not r or not hmac.compare_digest(check,r['digest']) or not authenticate_mfa(name,r['role'],b.get('mfa')):audit(name,'login','','denied');return self.fail(401,'Invalid login or MFA code')
@@ -315,7 +312,7 @@ class H(BaseHTTPRequestHandler):
      audit(u['name'],'credential_rotate','mofid','requested');r=broker_request({'action':'rotate_credentials','username':name,'password':secret});audit(u['name'],'credential_rotate','mofid',str(r.get('status'))[:80]);return self.send(200,r)
    if path=='/api/users' and u['role']=='admin':
     if not reauth(u,b.get('admin_password')):return self.fail()
-    seed=totp_seed() if b.get('role') in ('admin','operator') else None;useradd(b.get('name',''),b.get('password',''),b.get('role',''),seed);audit(u['name'],'user_create',b['name'],'ok');return self.send(201,{'ok':True,**({'mfa_setup_secret':seed} if seed else {})})
+    seed=totp_seed() if b.get('mfa_enabled') is True else None;useradd(b.get('name',''),b.get('password',''),b.get('role',''),seed);audit(u['name'],'user_create',b['name'],'ok');return self.send(201,{'ok':True,**({'mfa_setup_secret':seed} if seed else {})})
    if path=='/api/browser' and u['role']=='admin':
     a=b.get('action')
     if a not in ('start_auth','refresh_mofid','market_refresh'):return self.fail(400,'Unknown action')
@@ -333,14 +330,10 @@ if __name__=='__main__':
  import sys,getpass
  init()
  if len(sys.argv)>1 and sys.argv[1]=='add-admin':
-  p=getpass.getpass('Admin password (16+ characters): ');p2=getpass.getpass('Repeat: ')
+  p=getpass.getpass('Admin password (4+ characters): ');p2=getpass.getpass('Repeat: ')
   if p!=p2:raise SystemExit('Password mismatch')
-  seed=totp_seed()
-  with open('/dev/tty','w') as tty:
-   tty.write('\nAdd this TOTP key to your authenticator (Portfolio Monitor, SHA1, 6 digits, 30 seconds):\n'+seed+'\n');tty.flush()
-  code=getpass.getpass('Authenticator 6-digit code: ')
-  if check_totp(seed,code) is None:raise SystemExit('TOTP enrollment failed')
-  useradd(sys.argv[2],p,'admin',seed)
+  if not 4<=len(p)<=256:raise SystemExit('Password must contain 4 to 256 characters')
+  useradd(sys.argv[2],p,'admin')
  else:
   if not TEST and (urlsplit(ORIGIN).scheme!='https' or not HOST):raise SystemExit('HTTPS origin required')
   class BoundedServer(ThreadingHTTPServer):
@@ -595,7 +588,7 @@ def atomic(p,data,mode=0o600):
   if os.path.exists(n):os.unlink(n)
 def cert_files(dest,host,san):
  dest=Path(dest);dest.mkdir(mode=0o700,parents=True,exist_ok=True)
- run('/usr/bin/openssl','req','-x509','-newkey','rsa:3072','-sha256','-nodes','-days','365','-subj','/CN='+host,'-addext','subjectAltName='+san,'-addext','basicConstraints=critical,CA:FALSE','-addext','keyUsage=critical,digitalSignature,keyEncipherment','-addext','extendedKeyUsage=serverAuth','-keyout',str(dest/'server.key'),'-out',str(dest/'server.crt'))
+ run('/usr/bin/openssl','req','-x509','-newkey','rsa:3072','-sha256','-nodes','-days',str((__import__('datetime').datetime(9999,12,30,tzinfo=__import__('datetime').timezone.utc)-__import__('datetime').datetime.now(__import__('datetime').timezone.utc)).days),'-subj','/CN='+host,'-addext','subjectAltName='+san,'-addext','basicConstraints=critical,CA:FALSE','-addext','keyUsage=critical,digitalSignature,keyEncipherment','-addext','extendedKeyUsage=serverAuth','-keyout',str(dest/'server.key'),'-out',str(dest/'server.crt'))
  (dest/'server.key').chmod(0o600);(dest/'server.crt').chmod(0o644)
 
 def nginx_conf(host,listen='443',backend='8765',rundir='/run/portfolio-control-gateway',tlsdir=None,worker='www-data'):
@@ -741,7 +734,7 @@ def main():
 if __name__=='__main__':main()
 CC_EMBED_3_END
 cat > index.html <<'CC_EMBED_4_END'
-<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Portfolio Monitor Control Center</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head><body><main id="login"><form id="loginform"><h1>Portfolio Monitor</h1><p>Control Center · 3.0 RC</p><input name="name" placeholder="Username" required autocomplete="username"><input name="password" type="password" placeholder="Password" required autocomplete="current-password"><input name="mfa" placeholder="Authenticator 6-digit code (admin/operator)" inputmode="numeric" autocomplete="one-time-code" maxlength="6"><button>ورود امن</button><p id="loginerror" role="alert"></p></form></main><div id="shell" hidden><aside><h2>◈ Portfolio</h2><p>CONTROL CENTER</p><nav id="nav"></nav><button id="language">FA / EN</button><button id="theme">تغییر تم</button><button id="logout">خروج</button></aside><main><header><div><h1 id="title">داشبورد</h1><p id="status">...</p></div><input id="search" placeholder="جست‌وجوی نماد / ISIN / بخش‌ها · Ctrl+K"><span id="identity"></span></header><section id="content"></section></main></div><div id="notices" role="status" aria-live="polite"></div></body></html>
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Portfolio Monitor Control Center</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head><body><main id="login"><form id="loginform"><h1>Portfolio Monitor</h1><p>Control Center · 3.0 RC</p><input name="name" placeholder="Username" required autocomplete="username"><input name="password" type="password" placeholder="Password" required autocomplete="current-password"><details><summary>Authenticator (optional / اختیاری)</summary><input name="mfa" placeholder="Authenticator code (only if enabled)" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></details><button>ورود امن</button><p id="loginerror" role="alert"></p></form></main><div id="shell" hidden><aside><h2>◈ Portfolio</h2><p>CONTROL CENTER</p><nav id="nav"></nav><button id="language">FA / EN</button><button id="theme">تغییر تم</button><button id="logout">خروج</button></aside><main><header><div><h1 id="title">داشبورد</h1><p id="status">...</p></div><input id="search" placeholder="جست‌وجوی نماد / ISIN / بخش‌ها · Ctrl+K"><span id="identity"></span></header><section id="content"></section></main></div><div id="notices" role="status" aria-live="polite"></div></body></html>
 CC_EMBED_4_END
 cat > style.css <<'CC_EMBED_5_END'
 :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--text:#e9f1fb;--muted:#9aadc6;--line:#25354b;--accent:#2dd4bf}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px Tahoma,Arial,sans-serif}body.light{color-scheme:light;--bg:#edf3f8;--panel:#fff;--text:#13263c;--muted:#51647c;--line:#cbd5e1;--accent:#087d70}#shell:not([hidden]){display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}aside{background:var(--panel);border-inline-end:1px solid var(--line);padding:22px;position:sticky;top:0;height:100vh;overflow:auto}aside h2{color:var(--accent)}aside p,header p,small{color:var(--muted)}nav{display:grid;gap:6px;margin:24px 0}button,input,select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:12px}button{cursor:pointer;transition:background .15s,transform .15s}button:hover{border-color:var(--accent);transform:translateY(-1px)}nav button{text-align:start}nav button.active{border-color:var(--accent);color:var(--accent)}main{padding:24px;min-width:0}header{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:24px}header h1{margin:0}header input{flex:1;min-width:200px}#login{min-height:100vh;display:grid;place-items:center}#login[hidden]{display:none}form{display:grid;gap:14px;background:var(--panel);padding:24px;border:1px solid var(--line);border-radius:16px;max-width:480px}#login form{width:min(420px,95vw)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0;animation:appear .2s ease-out}.card strong{display:block;color:var(--accent);font-size:26px;margin-top:8px;overflow-wrap:anywhere}.card h3{margin-top:0}.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)}.row span{flex:1;overflow-wrap:anywhere}.muted{color:var(--muted)}.danger{color:#f87171}pre{white-space:pre-wrap;overflow-wrap:anywhere;direction:ltr;text-align:left;font:12px monospace}details{margin:10px 0}summary{cursor:pointer}a{color:var(--accent)}meter{width:100%;height:20px;accent-color:var(--accent)}@keyframes appear{from{opacity:.5;transform:translateY(3px)}to{opacity:1;transform:none}}@media(max-width:750px){#shell:not([hidden]){display:block}aside{height:auto;position:static}nav{display:flex;flex-wrap:wrap}main{padding:12px}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -780,9 +773,9 @@ async function render(){let id=++seq,c=$('content');$('title').textContent=label
  else if(view==='portfolio'){add(root,'h2',t('گزارش ذخیره‌شده مفید','Cached Mofid report'));add(root,'p',t('این حساب مشترک مدیریتی است؛ قیمت زنده تأیید نشده است.','This is the administrative broker account; live prices are not verified.'),'muted');action(root,t('درخواست به‌روزرسانی','Request refresh'),'refresh_mofid');let d=await api('portfolio');let g=add(root,'div',undefined,'grid');for(let [k,v] of Object.entries(d))if(typeof v==='number'||k==='status')card(g,k,v);output(root,d)}
  else if(view==='mcp_tools'){let d=await api('mcp-tools');card(root,t('ابزارهای ثبت‌شده','Registered tools'),d.count);for(let x of d.tools||[]){let z=add(root,'details');add(z,'summary',x.name);tree(z,x)}}
  else if(view==='auth'){add(root,'h2',t('مرکز ورود مفید','Mofid authentication center'));add(root,'p',t('موتور اصلی مفید حفظ شده است. رمز و OTP در لاگ ذخیره نمی‌شوند.','The existing authentication engine is retained. Passwords and OTPs are not logged.'));action(root,t('شروع ورود / اتصال مجدد','Start authentication / reconnect'),'start_auth');button(root,t('بررسی وضعیت','Check status'),()=>render());try{let d=await api('auth-status');card(root,'Authentication',d.status);if(d.status==='OTP_REQUIRED'&&d.challenge){formAction(root,t('تأیید کد پیامک','Confirm SMS code'),[['otp','password',t('کد OTP','OTP code')]],'otp',x=>({...x,challenge:d.challenge}),()=>render())}else if(d.status==='CREDENTIALS_UNAVAILABLE'){button(root,t('تنظیم رمز مفید','Configure broker credentials'),()=>navigate('settings'))}}catch(e){add(root,'p',e.message,'danger')}}
- else if(view==='users'){let users=await api('users');for(let u of users){let r=add(root,'div',undefined,'row');add(r,'span',u.name);add(r,'span',u.role+(u.mfa_enabled?' · MFA':''));button(r,t('تغییر رمز/نقش','Rotate password/role'),()=>{let f=add(root,'form');add(f,'h3',u.name);field(f,'new_password','password',t('رمز جدید','New password'),16);select(f,'role',['viewer','analyst','operator','admin']).value=u.role;add(f,'button',t('ذخیره','Save'));f.onsubmit=async e=>{e.preventDefault();try{await perform('rotate-user',{name:u.name,...Object.fromEntries(new FormData(f))});if(u.name===me.name)location.reload();else render()}catch(e){notice(e.message,'danger')}}})}let f=add(root,'form');add(f,'h3',t('کاربر جدید','New user'));field(f,'name');field(f,'password','password',t('رمز جدید','New password'),16);select(f,'role',['viewer','analyst','operator','admin']);add(f,'button',t('ساخت کاربر','Create user'));f.onsubmit=async e=>{e.preventDefault();let password=await reauth();if(!password)return;try{let r=await api('users',{...Object.fromEntries(new FormData(f)),admin_password:password});if(r.mfa_setup_secret)setupMFA(r.mfa_setup_secret);f.reset();render()}catch(e){notice(e.message,'danger')}}}
+ else if(view==='users'){let users=await api('users');for(let u of users){let r=add(root,'div',undefined,'row');add(r,'span',u.name);add(r,'span',u.role+(u.mfa_enabled?' · MFA':''));button(r,t('تغییر رمز/نقش','Rotate password/role'),()=>{let f=add(root,'form');add(f,'h3',u.name);field(f,'new_password','password',t('رمز جدید','New password'),4);select(f,'role',['viewer','analyst','operator','admin']).value=u.role;add(f,'button',t('ذخیره','Save'));f.onsubmit=async e=>{e.preventDefault();try{await perform('rotate-user',{name:u.name,...Object.fromEntries(new FormData(f))});if(u.name===me.name)location.reload();else render()}catch(e){notice(e.message,'danger')}}})}let f=add(root,'form');add(f,'h3',t('کاربر جدید','New user'));field(f,'name');field(f,'password','password',t('رمز جدید','New password'),4);select(f,'role',['viewer','analyst','operator','admin']);let mf=add(f,'label',t('ورود دومرحله‌ای (اختیاری)','Two-factor authentication (optional)'));let mc=add(mf,'input');mc.type='checkbox';add(f,'button',t('ساخت کاربر','Create user'));f.onsubmit=async e=>{e.preventDefault();let password=await reauth();if(!password)return;try{let r=await api('users',{...Object.fromEntries(new FormData(f)),admin_password:password,mfa_enabled:mc.checked});if(r.mfa_setup_secret)setupMFA(r.mfa_setup_secret);f.reset();render()}catch(e){notice(e.message,'danger')}}}
  else if(view==='settings'){let d=await api('settings');output(root,d);for(let [k,v] of Object.entries(d.values)){let f=add(root,'form');add(f,'h3',k);let i=field(f,'value','number');i.value=v;add(f,'button',t('ذخیره','Save'));f.onsubmit=async e=>{e.preventDefault();try{await perform('settings',{key:k,value:Number(i.value)});render()}catch(e){notice(e.message,'danger')}}}formAction(root,t('تعویض اطلاعات ورود مفید','Rotate Mofid credentials'),[['broker_username','text','Mofid username'],['broker_password','password','Mofid password']],'credentials',null,()=>render());let keys=d.managed_configuration?.tunnel_secret_keys||[];if(keys.length){let f=add(root,'form');add(f,'h3',t('تعویض Token تونل','Rotate tunnel token'));select(f,'key',keys);field(f,'secret','password',t('Token جدید','New token'));add(f,'button',t('اعتبارسنجی و تعویض','Validate and rotate'));f.onsubmit=async e=>{e.preventDefault();try{await perform('tunnel-secret',Object.fromEntries(new FormData(f)));f.reset()}catch(e){notice(e.message,'danger')}}}add(root,'p',t('تغییر گواهی، آدرس عمومی، کلید SSH و ثبت مجدد Tunnel از عملیات امن مدیریتی میزبان است.','TLS certificate, public origin, SSH keys and tunnel enrollment are controlled host operations.'),'muted')}
- else if(view==='account'){formAction(root,t('تغییر رمز پنل','Change panel password'),[['new_password','password',t('رمز جدید','New password'),16]],'password',null,()=>location.reload())}
+ else if(view==='account'){formAction(root,t('تغییر رمز پنل','Change panel password'),[['new_password','password',t('رمز جدید','New password'),4]],'password',null,()=>location.reload())}
  else if(view==='audit'||view==='errors'){let d=await api(view);button(root,t('دانلود JSON','Download JSON'),()=>{let url=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));let a=el('a');a.href=url;a.download=view+'.json';a.click();URL.revokeObjectURL(url)});for(let x of d){let r=add(root,'div',undefined,'unit');let g=add(r,'div');add(g,'strong',new Date(x.at*1000).toLocaleString());tree(g,x)}}
  else if(view==='search'){let q=$('search').value,n=q.toLowerCase();for(let b of $('nav').children)if(b.textContent.includes(q)||b.dataset.view.includes(n)){button(root,b.textContent,()=>navigate(b.dataset.view))}let d=await api('search?q='+encodeURIComponent(q)+'&offset='+searchOffset);add(root,'p',`${fmt(d.total)} ${t('نماد','symbols')}`);for(let service of d.services||[]){button(root,service,()=>navigate('services'))}for(let s of d.items){let r=add(root,'div',undefined,'unit');let g=add(r,'div');add(g,'strong',s.symbol||s.key);add(g,'small',`${s.name||s.company_name||''} · ${s.isin||s.key}`);button(r,t('جزئیات','Details'),async()=>{let x=await api('symbol?key='+encodeURIComponent(s.key));c.replaceChildren();symbolView(c,x)})}if(searchOffset>0)button(root,t('قبلی','Previous'),()=>{searchOffset=Math.max(0,searchOffset-(d.items.length||100));render()});if(searchOffset+d.items.length<d.total)button(root,t('بعدی','Next'),()=>{searchOffset+=d.items.length;render()})}
  else {data=await api('overview');$('status').textContent=`${data.meta.status} · ${data.meta.stale?'STALE':'SNAPSHOT'} · ${data.meta.generated_at} · ${data.meta.age}s`;if(view==='overview'){progress(root,data.sections.market||{});let g=add(root,'div',undefined,'grid');for(let [k,v] of Object.entries(data.sections)){let x=card(g,label(k),v.status||'—');button(x,t('جزئیات','Details'),()=>{if(pages[k])navigate(k);else{c.replaceChildren();tree(c,v)}})}}else if(view==='market'){progress(root,data.sections.market||{});if(me.role==='admin')action(root,t('درخواست اسکن بازار','Request market scan'),'market_refresh');try{let d=await api('live-scanner');add(root,'h2',t('وضعیت زنده اسکنر','Live scanner'));progress(root,d.live_progress||{});output(root,d)}catch(e){add(root,'p',e.message,'danger')}output(root,data.sections.market||{})}else{output(root,data.sections[view]||{});if(root.firstChild?.tagName==='DETAILS')root.firstChild.open=true}}
@@ -818,6 +811,8 @@ with tempfile.TemporaryDirectory() as td:
  assert server.check_totp(seed,server.totp(seed,100),now=3000)==100
  assert server.check_totp(seed,server.totp(seed,100),last=100,now=3000) is None
  with server.db() as c:assert seed.encode() not in c.execute('SELECT encrypted FROM user_mfa WHERE name=?',('admin',)).fetchone()[0]
+ server.useradd('simpleadmin','a1B2','admin')
+ assert server.authenticate_mfa('simpleadmin','admin',None)
  print('TOTP_ENCRYPTION_REPLAY: PASS')
  snap=p/'latest.json';snap.write_text(json.dumps({'version':'1.31.0','generated_epoch':time.time(),'generated_at':'TEST','status':'OK','sections':{'market':{'status':'OK','universe_symbols':2,'history_ready':1,'stored_adjusted_candles':120},'health':{'status':'OK'}},'symbols':{'IRTEST':{'symbol':'كيان','isin':'IRTEST'},'IRTEST2':{'symbol':'نمونه','isin':'IRTEST2'}},'operational_trade_levels':{}}))
  servers=[socketserver.UnixStreamServer(str(p/n),Mock) for n in ('auth.sock','broker.sock')]
@@ -841,11 +836,13 @@ with tempfile.TemporaryDirectory() as td:
   req('/healthz',host='bad.invalid',expected=403)
   req('/api/overview',expected=401);req('/api/login',{'name':'admin','password':pw},source_origin='https://invalid.example',expected=403)
   req('/api/login',{'name':'admin','password':pw},expected=401)
+  cl=opener();req('/api/login',{'name':'simpleadmin','password':'a1B2'},client=cl);simple=req('/api/me',client=cl);assert simple['role']=='admin';req('/api/password',{'password':'a1B2','new_password':'B2c3'},simple['csrf'],client=cl);req('/api/me',expected=401,client=cl);req('/api/login',{'name':'simpleadmin','password':'B2c3'},client=cl);assert req('/api/me',client=cl)['role']=='admin';print('PASSWORD_ONLY_ADMIN_4_CHAR_ROTATION: PASS')
   req('/api/login',{'name':'viewer','password':pw});v=req('/api/me');assert v['role']=='viewer';assert 'health' not in req('/api/overview')['sections'];assert req('/api/search?q=%DA%A9%DB%8C%D8%A7%D9%86')['items'][0]['key']=='IRTEST';assert req('/api/search')['total']==2
   for path in ('services','users','portfolio','auth-status','mcp-tools','settings','errors','audit'):req('/api/'+path,expected=403)
   req('/api/browser',{'action':'start_auth','password':pw},v['csrf'],expected=403);req('/api/service',{'action':'restart','unit':'portfolio-mcp.service'},v['csrf'],expected=403);req('/api/logout',{},v['csrf']);req('/api/me',expected=401)
   code=server.totp(seed,int(time.time()//30));req('/api/login',{'name':'admin','password':pw,'mfa':code});a=req('/api/me');csrf=a['csrf'];req('/api/login',{'name':'admin','password':pw,'mfa':code},expected=401,client=opener())
   req('/api/users',{'name':'analyst','password':pw,'role':'analyst'},expected=403);req('/api/users',{'name':'analyst','password':pw,'role':'analyst'},csrf,expected=403);req('/api/users',{'name':'analyst','password':pw,'role':'analyst','admin_password':pw},csrf,expected=201)
+  req('/api/users',{'name':'simpleoperator','password':'a1B2','role':'operator','admin_password':pw},csrf,expected=201);cl=opener();req('/api/login',{'name':'simpleoperator','password':'a1B2'},client=cl);assert req('/api/me',client=cl)['role']=='operator'
   req('/api/service',{'unit':'bad.service','action':'restart','confirm':'bad.service','password':pw},csrf,expected=400)
   assert req('/api/symbol?key=IRTEST')['research']['isin']=='IRTEST';assert req('/api/settings')['managed_configuration']['tunnel_secret_keys']==['TUNNEL_TOKEN']
   req('/api/settings',{'key':'refresh_seconds','value':30,'password':pw},csrf);assert req('/api/settings')['values']['refresh_seconds']==30
@@ -869,10 +866,10 @@ with tempfile.TemporaryDirectory() as td:
   if os.environ.get('CC_BROWSER_TEST')=='1':
    from playwright.sync_api import sync_playwright
    with sync_playwright() as playwright:
-    browser=playwright.chromium.launch(executable_path=shutil.which('chromium'),headless=True,args=['--no-sandbox']);page=browser.new_page(viewport={'width':1280,'height':900});errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.goto(origin);page.locator('input[name=name]').fill('browseradmin');page.locator('input[name=password]').fill(pw);page.locator('input[name=mfa]').fill(server.totp(seed2,int(time.time()//30)));page.locator('#loginform button').click();page.locator('#shell').wait_for(state='visible');page.locator('#content .card').first.wait_for();page.locator('#search').fill('کیان');page.get_by_text('كيان',exact=True).wait_for();page.locator('nav button[data-view=auth]').click();page.get_by_text('OTP_REQUIRED',exact=True).wait_for();page.locator('nav button[data-view=settings]').click();page.get_by_text('refresh_seconds',exact=True).first.wait_for();page.locator('#language').click();assert page.locator('html').get_attribute('dir')=='ltr';page.locator('nav button[data-view=overview]').click();page.locator('#content .card').first.wait_for();page.locator('#theme').click();assert page.locator('body').get_attribute('class')=='light';page.locator('#theme').click();page.screenshot(path=os.environ.get('CC_SCREENSHOT','/tmp/cc-browser-test.png'));assert not errors,errors;browser.close()
+    browser=playwright.chromium.launch(executable_path=shutil.which('chromium'),headless=True,args=['--no-sandbox']);page=browser.new_page(viewport={'width':1280,'height':900});errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.goto(origin);page.locator('input[name=name]').fill('browseradmin');page.locator('input[name=password]').fill(pw);page.locator('details summary').click();page.locator('input[name=mfa]').fill(server.totp(seed2,int(time.time()//30)));page.locator('#loginform button').click();page.locator('#shell').wait_for(state='visible');page.locator('#content .card').first.wait_for();page.locator('#search').fill('کیان');page.get_by_text('كيان',exact=True).wait_for();page.locator('nav button[data-view=auth]').click();page.get_by_text('OTP_REQUIRED',exact=True).wait_for();page.locator('nav button[data-view=settings]').click();page.get_by_text('refresh_seconds',exact=True).first.wait_for();page.locator('#language').click();assert page.locator('html').get_attribute('dir')=='ltr';page.locator('nav button[data-view=overview]').click();page.locator('#content .card').first.wait_for();page.locator('#theme').click();assert page.locator('body').get_attribute('class')=='light';page.locator('#theme').click();page.screenshot(path=os.environ.get('CC_SCREENSHOT','/tmp/cc-browser-test.png'));assert not errors,errors;browser.close()
    print('CHROMIUM_UI_SEARCH_AUTH_SETTINGS_RTL_THEME: PASS')
   if os.environ.get('CC_NGINX_TEST')=='1':
-   assert shutil.which('nginx');p.chmod(0o755);tls=p/'tls';admin.cert_files(tls,'localhost','DNS:localhost');httpport=freeport();httpsport=freeport();run=p/'nginx-run';run.mkdir();cfg=p/'nginx.conf';cfg.write_text(admin.nginx_conf('localhost',str(httpsport),str(httpport),str(run),str(tls),worker='www-data'))
+   assert shutil.which('nginx');p.chmod(0o755);tls=p/'tls';admin.cert_files(tls,'localhost','DNS:localhost');assert '9999' in subprocess.check_output(['openssl','x509','-in',str(tls/'server.crt'),'-noout','-enddate'],text=True);print('TLS_MAX_CALENDAR_VALIDITY: PASS');httpport=freeport();httpsport=freeport();run=p/'nginx-run';run.mkdir();cfg=p/'nginx.conf';cfg.write_text(admin.nginx_conf('localhost',str(httpsport),str(httpport),str(run),str(tls),worker='www-data'))
    tls_origin=f'https://localhost:{httpsport}';env2=dict(env,CC_PROXY='1',CC_TEST_MODE='0',CC_PORT=str(httpport),CC_ORIGIN=tls_origin)
    pp=subprocess.Popen([sys.executable,str(BASE/'server.py')],env=env2,stdout=subprocess.PIPE,stderr=subprocess.STDOUT);ng=None
    try:
@@ -922,12 +919,45 @@ CORE=/etc/portfolio/auth-url.env
 LOGDIR=/var/log/portfolio-control-center
 UNITDIR=/etc/systemd/system
 NEW=(portfolio-control-center.service portfolio-control-broker.service portfolio-auth-bridge.service portfolio-control-gateway.service)
+if [[ ${CC_RECOVER_PRE_ENROLL:-0} == 1 ]]; then
+ PHASE=PRE_ENROLL_RECOVERY
+ systemctl is-active --quiet mofid-auth-web.service || { echo 'Old Auth Web not active; refusing recovery.'; exit 1; }
+ for u in "${NEW[@]}"; do
+  [[ $(systemctl show -p LoadState --value "$u") == not-found && ! -e "$UNITDIR/$u" ]] || { echo "Existing unit: $u; refusing recovery."; exit 1; }
+ done
+ [[ -z $(ss -H -ltn 'sport = :8765') ]] || { echo 'Backend port in use; refusing recovery.'; exit 1; }
+ [[ -f "$CFG/migration.json" && -f "$APP/server.py" && -f "$APP/admin.py" ]] || { echo 'Partial installer not recognized.'; exit 1; }
+ cmp -s "$APP/admin.py" /usr/local/sbin/portfolio-control-admin || { echo 'Admin command mismatch; refusing recovery.'; exit 1; }
+ [[ $(id -Gn portfolio-ui) == portfolio-ui && $(getent passwd portfolio-ui | cut -d: -f7) == /usr/sbin/nologin ]] || { echo 'Unexpected UI service account.'; exit 1; }
+ /usr/bin/python3 - "$CFG" "$STATE" "$BACK" "$CORE" <<'PYREC'
+import json,sqlite3,sys
+from pathlib import Path
+cfg,state,back,core=map(Path,sys.argv[1:]);m=json.loads((cfg/'migration.json').read_text());b=Path(m['backup']);assert m['old_active'] and b.parent==back and b.is_dir(), 'Unrecognized migration record'
+old=b/'auth-url.env';assert core.exists()==old.exists() and (not old.exists() or old.read_bytes()==core.read_bytes()), 'Core auth URL changed'
+d=state/'users.db'
+if d.exists():
+ with sqlite3.connect(d.as_uri()+'?mode=ro',uri=True) as c:assert c.execute('SELECT count(*) FROM users').fetchone()[0]==0, 'Existing UI users; do not recover automatically'
+print('PRE_ENROLL_RECOVERY_CHECK: PASS')
+PYREC
+ RECOVERY=$(mktemp -d /root/portfolio-control-pre-enroll-XXXXXX)
+ for p in "$APP" "$CFG" "$STATE" "$BACK" "$LOGDIR" /usr/local/sbin/portfolio-control-admin; do
+  [[ ! -L "$p" ]] || { echo "Symlink refused: $p"; exit 1; }
+ done
+ for pair in "$APP:application" "$CFG:configuration" "$STATE:state" "$BACK:backups" "$LOGDIR:logs" /usr/local/sbin/portfolio-control-admin:admin-command; do
+  p=${pair%:*}; dest=${pair##*:}; if [[ -e "$p" ]]; then mv -- "$p" "$RECOVERY/$dest"; fi
+ done
+ echo "PRE_ENROLL_RECOVERY: PASS; preserved files in $RECOVERY"
+ PHASE=PREFLIGHT
+fi
 for p in "$APP" "$CFG" "$STATE" "$BACK" "$LOGDIR" /usr/local/sbin/portfolio-control-admin /etc/portfolio-control-center.env; do
  [[ ! -e $p ]] || { echo "Existing path: $p; refusing to overwrite an existing UI or failed deployment. Use its recovery instructions."; exit 1; }
 done
 for u in "${NEW[@]}"; do [[ ! -e "$UNITDIR/$u" ]] || { echo "Existing unit: $u"; exit 1; }; done
-! id portfolio-ui >/dev/null 2>&1 || { echo 'Existing portfolio-ui account; refusing overwrite.'; exit 1; }
-! getent group portfolio-ui >/dev/null || { echo 'Existing portfolio-ui group; refusing overwrite.'; exit 1; }
+if id portfolio-ui >/dev/null 2>&1; then
+ [[ ${CC_RECOVER_PRE_ENROLL:-0} == 1 && $(id -Gn portfolio-ui) == portfolio-ui && $(getent passwd portfolio-ui | cut -d: -f7) == /usr/sbin/nologin ]] || { echo 'Existing portfolio-ui account; refusing overwrite.'; exit 1; }
+else
+ ! getent group portfolio-ui >/dev/null || { echo 'Existing portfolio-ui group; refusing overwrite.'; exit 1; }
+fi
 [[ -z $(ss -H -ltn 'sport = :8765') ]] || { echo 'Port 8765 is already occupied.'; exit 1; }
 # Only an empty host may enter the existing project's supported fresh install.
 if [[ ! -d /opt/mofid-agent && ! -d /opt/portfolio-mcp && ! -e /usr/local/bin/portfolio ]]; then
@@ -1007,7 +1037,7 @@ PY
 HOST=${ORIGIN#https://}
 echo "HTTPS: $ORIGIN/ | IPv4 listener: all addresses (443) | Self-signed TLS"
 echo 'The old Auth Web will be replaced only after private backend / OTP checks pass. No database or market history migration.'
-echo 'An Authenticator app is required for the initial administrator. Trust the certificate fingerprint before entering credentials.'
+echo 'Panel login uses username and password (minimum 4 characters). MFA is optional for new users. Trust the certificate fingerprint before entering credentials.'
 read -rp 'Type YES to install and migrate port 443: ' consent
 [[ $consent == YES ]] || exit 1
 read -rp 'Panel administrator username: ' admin_name
@@ -1023,7 +1053,7 @@ chmod 700 "$B"
 if [[ -f $CORE ]]; then cp -a -- "$CORE" "$B/auth-url.env"; chmod 600 "$B/auth-url.env"; fi
 systemctl show mofid-auth-web.service -p Id,LoadState,ActiveState,SubState,UnitFileState > "$B/old-auth-state.txt"
 if [[ -f $UNITDIR/mofid-auth-web.service ]]; then cp -a -- "$UNITDIR/mofid-auth-web.service" "$B/old-auth-web.service"; fi
-useradd --system --user-group --no-create-home --shell /usr/sbin/nologin portfolio-ui
+if ! id portfolio-ui >/dev/null 2>&1; then useradd --system --user-group --no-create-home --shell /usr/sbin/nologin portfolio-ui; fi
 install -d -m 755 "$APP"
 install -d -m 750 -o root -g portfolio-ui "$CFG"
 install -d -m 700 -o portfolio-ui -g portfolio-ui "$STATE"
@@ -1048,7 +1078,7 @@ PY
 enrolled=0
 for _ in 1 2 3; do
  if runuser -u portfolio-ui -- /usr/bin/python3 "$APP/server.py" add-admin "$admin_name"; then enrolled=1;break; fi
- echo 'Enrollment failed; retry with a fresh authenticator code.'
+ echo 'Administrator creation failed; retry with a valid password.'
 done
 [[ $enrolled == 1 ]] || { echo 'Admin enrollment unsuccessful. Old Auth Web has not been stopped.'; false; }
 PHASE=SYSTEMD
