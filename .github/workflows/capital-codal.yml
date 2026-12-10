@@ -10,6 +10,7 @@ on:
       - 'tests/test_capital_codal_normalization.py'
       - 'tests/test_capital_codal_accounting.py'
       - 'tests/test_capital_codal_market_map.py'
+      - 'tests/test_capital_codal_incremental.py'
       - '.github/workflows/capital-codal.yml'
   workflow_dispatch:
 permissions:
@@ -31,6 +32,7 @@ jobs:
           bash -n production-src/portfolio-capital/codal/normalization-live.sh
           bash -n production-src/portfolio-capital/codal/accounting-live.sh
           bash -n production-src/portfolio-capital/codal/market-map-live.sh
+          bash -n production-src/portfolio-capital/codal/incremental-live.sh
           python3 -m py_compile production-src/portfolio-capital/codal/*.py
       - name: Test bounded discovery and fail-closed behavior with synthetic data
         run: |
@@ -40,3 +42,4 @@ jobs:
           python3 tests/test_capital_codal_normalization.py -v
           python3 tests/test_capital_codal_accounting.py -v
           python3 tests/test_capital_codal_market_map.py -v
+          python3 tests/test_capital_codal_incremental.py -v
