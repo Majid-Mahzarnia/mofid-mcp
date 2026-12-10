@@ -1,0 +1,52 @@
+name: Capture ATLAS documentation screenshots
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/atlas-doc-screenshots.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: atlas-doc-screenshots
+  cancel-in-progress: false
+jobs:
+  capture:
+    if: github.repository == 'Majid-Mahzarnia/mofid-mcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout documentation sources
+        uses: actions/checkout@v4
+      - name: Extract exact released UI
+        run: |
+          set -Eeuo pipefail
+          echo '501e70f1a7a33bd7187b2049369345bc91d7bdbad705609e221287296ac2b667  control-center/one-click-install.sh' | sha256sum -c -
+          bash control-center/one-click-install.sh --extract "$RUNNER_TEMP/atlas-demo-source"
+      - name: Install browser and Persian fonts
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core python3-venv
+          python3 -m venv "$RUNNER_TEMP/demo-venv"
+          "$RUNNER_TEMP/demo-venv/bin/pip" install 'playwright==1.51.0' 'cryptography>=44,<47'
+          "$RUNNER_TEMP/demo-venv/bin/python" -m playwright install --with-deps chromium
+      - name: Render actual application with synthetic fixtures
+        run: |
+          set -Eeuo pipefail
+          "$RUNNER_TEMP/demo-venv/bin/python" docs/screenshots/capture_demo.py "$RUNNER_TEMP/atlas-demo-source" "$RUNNER_TEMP/atlas-demo-images"
+          for f in login overview-fa overview-en symbol-en portfolio-en infrastructure-en scanner-en overview-light-en; do
+            test -s "$RUNNER_TEMP/atlas-demo-images/$f.png"
+          done
+      - name: Commit only public demo screenshots to main
+        run: |
+          set -Eeuo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin main
+          git checkout -B main origin/main
+          mkdir -p docs/screenshots
+          cp "$RUNNER_TEMP/atlas-demo-images/"*.png docs/screenshots/
+          git add docs/screenshots/*.png
+          git diff --cached --quiet && exit 0
+          git commit -m 'docs: add actual ATLAS browser screenshots with synthetic data'
+          git push origin main
