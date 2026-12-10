@@ -47,6 +47,35 @@ class Tests(unittest.TestCase):
             c=Fake([])
             self.assertEqual(w.run(mp,out,None,6,c,later,scheduled=True),0)
             self.assertEqual(c.count,0)
+    def test_previous_year_boundary_and_head_recheck(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);mp=root/"map.json";map_two(mp);out=root/"out";out.mkdir(mode=0o700)
+            a=last_page(record(1))
+            self.assertEqual(w.run(mp,out,None,6,Fake([a,a]),NOW,scheduled=True),0)
+            head=payload(other_record(2))
+            mixed=payload(dict(other_record(3),PublishDateTime="1405/04/01 10:00:00"),
+                          dict(other_record(4),PublishDateTime="1405/01/30 13:44:45"))
+            old=payload(dict(other_record(5),PublishDateTime="1405/01/30 10:21:17"),
+                        dict(other_record(6),PublishDateTime="۱۴۰۴/۱۲/۰۴ ۱۰:۵۳:۱۶"),
+                        dict(other_record(7),PublishDateTime="۱۴۰۴/۱۱/۲۹ ۱۵:۱۷:۰۴"),
+                        dict(other_record(8),PublishDateTime="۱۴۰۴/۱۱/۲۶ ۱۲:۲۵:۳۰"))
+            c=Fake([head,mixed,old,head])
+            self.assertEqual(w.run(mp,out,None,6,c,NOW,scheduled=True),0)
+            self.assertEqual(c.pages,[1,2,3,1])
+            r=read_report(out,2)
+            self.assertEqual(r["isin"],OTHER)
+            self.assertEqual(r["status"],"BOUNDARY_RECHECK_PASS")
+            self.assertEqual(r["boundary"],"OLDER_PAGE")
+            self.assertTrue(r["head_recheck_pass"])
+            self.assertEqual(r["new_versions"],2)
+            self.assertEqual(r["sqlite_counts"]["versions"],3)
+            self.assertFalse(r["complete_six_month_coverage"])
+            self.assertFalse(r["ranking_eligible"])
+            self.assertEqual(r["decision"],"NO_TRADE")
+    def test_valid_future_and_invalid_previous_year_still_block(self):
+        for date in ("1406/01/01 10:00:00","1404/12/30 10:00:00","1404/12/04"):
+            with self.subTest(date=date),self.assertRaisesRegex(d.Stop,"PUBLICATION_DATE_REVIEW"):
+                w.inspect_page(payload(record(1,date)),i.SYMBOL,"فولاد مبارکه اصفهان",NOW)
     def test_budget_not_replayed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);mp=root/"map.json";map_two(mp);out=root/"out";out.mkdir(mode=0o700)

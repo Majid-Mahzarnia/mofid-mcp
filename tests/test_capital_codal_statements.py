@@ -30,6 +30,42 @@ class Tests(unittest.TestCase):
         c,e=s.candidate(y,"وبملت",NOW)
         self.assertEqual(c["scope"],"CONSOLIDATED")
         self.assertTrue(c["revision_title_label"])
+    def test_calendar_table_boundaries_and_live_failure_dates(self):
+        cases={
+            "1206/01/01":"1827-03-22",
+            "1403/12/30":"2025-03-20",
+            "1404/01/01":"2025-03-21",
+            "1404/11/26":"2026-02-15",
+            "1404/11/29":"2026-02-18",
+            "1404/12/04":"2026-02-23",
+            "1404/12/29":"2026-03-20",
+            "1405/01/01":"2026-03-21",
+            "1405/06/31":"2026-09-22",
+            "1406/01/01":"2027-03-21",
+            "1407/01/01":"2028-03-20",
+            "1408/12/30":"2030-03-20",
+            "1498/01/01":"2119-03-21",
+            "1498/12/30":"2120-03-20",
+        }
+        for raw,expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(s.shamsi(raw).date().isoformat(),expected)
+        self.assertEqual(s.shamsi("۱۴۰۴/۱۲/۰۴ ۱۰:۵۳:۱۶").isoformat(),"2026-02-23T10:53:16+03:30")
+        self.assertEqual(s.shamsi("١٤٠٤/١١/٢٩ ١٥:١٧:٠٤").isoformat(),"2026-02-18T15:17:04+03:30")
+        for raw in ("1205/12/29","1499/01/01","1404/12/30","1405/12/30",
+                    "1404/07/31","1404/00/01","1404/13/01","1404/01/00",
+                    "1404/12/04 24:00:00","1404/12/04 10:60:00",
+                    "1404/12/04 10:00:60","1404/12/04 trailing","",None):
+            with self.subTest(raw=raw):self.assertIsNone(s.shamsi(raw))
+    def test_1405_calendar_regression_all_days(self):
+        expected=dt.date(2026,3,21)
+        for month in range(1,13):
+            for day in range(1,(31 if month<=6 else 30 if month<12 else 29)+1):
+                parsed=s.shamsi(f"1405/{month:02d}/{day:02d} 12:34:56")
+                self.assertEqual(parsed.date(),expected)
+                self.assertEqual(parsed.time(),dt.time(12,34,56))
+                expected+=dt.timedelta(days=1)
+        self.assertEqual(expected,dt.date(2027,3,21))
     def test_prefer_audited_not_merge(self):
         a=letter();b=letter(Title=a["Title"].replace("حسابرسی شده","حسابرسی نشده"),TracingNo=1650999,PublishDateTime="۱۴۰۵/۰۹/۱۶ ۰۰:۰۰:۰۰")
         c,rejected,n=s.select([b,a,a],"وبملت",NOW)

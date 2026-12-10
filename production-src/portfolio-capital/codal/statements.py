@@ -22,8 +22,7 @@ import discovery as d
 
 VERSION="0.2.1-statement-pilot"
 TEHRAN=ZoneInfo("Asia/Tehran")
-# Explicit bounded calendar anchor, verified for 1405 only.
-# https://taghvimshamsi.ir/en/calendar/1405/
+# Title eligibility remains explicitly scoped to 1405; publication-date parsing is independent.
 DIGITS=str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩","01234567890123456789")
 MAX_BYTES=16*1024*1024
 MAX_CELLS=60000
@@ -33,14 +32,36 @@ TITLE=re.compile(r"اطلاعات و صورت های مالی(?: میان دور
 def clean(s):
     if not isinstance(s,str):return ""
     return " ".join(s.translate(DIGITS).replace("ي","ی").replace("ك","ک").replace("\u200c"," ").split())
+# Bounded Solar Hijri calendar data from the Iranian Calendar Center,
+# University of Tehran (1206-1498 AP), CC0 transcription by Roozbeh Pournader:
+# https://github.com/roozbehp/persiancalendar/blob/main/kabise.txt
+# Each year start was checked against the transcription before committing.
+# Do not extrapolate beyond the published table.
+SHAMSI_FIRST_YEAR=1206
+SHAMSI_LAST_YEAR=1498
+SHAMSI_FIRST_DAY=dt.date(1827,3,22)
+SHAMSI_LEAP_YEARS=frozenset((
+    1210, 1214, 1218, 1222, 1226, 1230, 1234, 1238, 1243, 1247,
+    1251, 1255, 1259, 1263, 1267, 1271, 1276, 1280, 1284, 1288,
+    1292, 1296, 1300, 1304, 1309, 1313, 1317, 1321, 1325, 1329,
+    1333, 1337, 1342, 1346, 1350, 1354, 1358, 1362, 1366, 1370,
+    1375, 1379, 1383, 1387, 1391, 1395, 1399, 1403, 1408, 1412,
+    1416, 1420, 1424, 1428, 1432, 1436, 1441, 1445, 1449, 1453,
+    1457, 1461, 1465, 1469, 1474, 1478, 1482, 1486, 1490, 1494,
+    1498,
+))
 def shamsi(s):
-    m=re.fullmatch(r"1405/(\d{2})/(\d{2})(?: (\d{2}):(\d{2}):(\d{2}))?",clean(s))
+    m=re.fullmatch(r"([0-9]{4})/([0-9]{2})/([0-9]{2})(?: ([0-9]{2}):([0-9]{2}):([0-9]{2}))?",clean(s))
     if not m:return None
-    month,day=map(int,m.groups()[:2])
-    if not 1<=month<=12 or not 1<=day<=(31 if month<=6 else 30 if month<12 else 29):return None
-    date=dt.date(2026,3,21)+dt.timedelta(days=(month-1)*31 if month<=6 else 186+(month-7)*30)
-    date+=dt.timedelta(days=day-1)
-    try:return dt.datetime.combine(date,dt.time(*map(int,m.groups()[2:])) if m.group(3) else dt.time(),TEHRAN)
+    year,month,day=map(int,m.groups()[:3])
+    if not SHAMSI_FIRST_YEAR<=year<=SHAMSI_LAST_YEAR:return None
+    if not 1<=month<=12:return None
+    max_day=31 if month<=6 else 30 if month<12 or year in SHAMSI_LEAP_YEARS else 29
+    if not 1<=day<=max_day:return None
+    year_days=365*(year-SHAMSI_FIRST_YEAR)+sum(y<year for y in SHAMSI_LEAP_YEARS)
+    month_days=(month-1)*31 if month<=6 else 186+(month-7)*30
+    date=SHAMSI_FIRST_DAY+dt.timedelta(days=year_days+month_days+day-1)
+    try:return dt.datetime.combine(date,dt.time(*map(int,m.groups()[3:])) if m.group(4) else dt.time(),TEHRAN)
     except ValueError:return None
 def cutoff(now):
     x=now.astimezone(TEHRAN).date()
