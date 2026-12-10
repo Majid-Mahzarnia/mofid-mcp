@@ -1,5 +1,16 @@
 # Mofid MCP — Portfolio Monitor
 
+## Automated installation
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/Majid-Mahzarnia/mofid-mcp.git
+cd mofid-mcp
+sudo bash install.sh
+```
+
+[Fresh-host installer guide](docs/AUTO_INSTALL.md). Dedicated fresh Ubuntu only; end-to-end installation has not yet been verified.
+
 [فارسی](README.md) | [Release notes and deployment limits](docs/RELEASE_2.0.0-rc.1.md)
 
 **Release:** `2.0.0-rc.1`, operational decision support release candidate. No order placement.
