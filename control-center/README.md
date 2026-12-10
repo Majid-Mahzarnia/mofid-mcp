@@ -1,25 +1,31 @@
-# Portfolio Monitor Control Center 3.0 RC1
+# Portfolio Monitor Control Center — Atlas (3.0 RC)
 
-This is an independently installable **release candidate**, not a fully audited production release. The v2.0.0-rc.2 tag and release are unchanged. The installer retains existing core data and supports a dedicated Ubuntu/systemd host with the current Portfolio Monitor core. A fresh-host core installation is supported as a path but has not been end-to-end tested.
+Atlas is a visual and operational redesign of Control Center on `main`. The core v2.0.0-rc.2 release and its tag remain unchanged. The public installer automatically selects fresh installation or an upgrade of a complete existing Control Center. This is a release candidate, not an independently audited financial platform.
 
-## Install on the existing Agent
+## One-click installation / upgrade
 
-Run in an interactive root terminal. Review the installer before execution.
+Run in an interactive terminal on a dedicated Ubuntu systemd host. Review the downloaded script before execution.
 
 ```bash
-clear
-(
-set -Eeuo pipefail
-cd /root
-curl -fL --retry 3 "https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/864ac7cdd014a3c79c03b65b18c8901a1b611a5b/control-center/one-click-install.sh" -o portfolio-control-center-install.sh
-echo "db2b8f2cf5bdd6f93705364e74aeba4034dbedba33d0580b9e7c126e74dfc644  portfolio-control-center-install.sh" | sha256sum -c -
-chmod 700 portfolio-control-center-install.sh
-bash -n portfolio-control-center-install.sh
-bash portfolio-control-center-install.sh
-)
+sudo apt-get update && sudo apt-get install -y curl ca-certificates
+curl -fL --retry 3 https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/384b12d2e160d27d13bae83f22a5ca0df8d55d79/control-center/one-click-install.sh -o portfolio-atlas.sh
+echo "501e70f1a7a33bd7187b2049369345bc91d7bdbad705609e221287296ac2b667  portfolio-atlas.sh" | sha256sum -c - && sudo bash portfolio-atlas.sh
 ```
 
-The installer creates a separate app, database, restricted privileged broker, private OTP bridge and Nginx HTTPS gateway. The existing Auth Web is stopped only after private acceptance. The old Auth Web unit and its configuration are retained for rollback. The original MCP auth origin is preserved when valid. An unexpected 443 listener causes an abort. The gateway listens on all IPv4 interfaces; firewall rules and external NAT are not changed. The certificate is self-signed: verify its fingerprint over a trusted channel and establish certificate trust before entering credentials. Panel MFA is optional. The minimum panel password length is four characters by request; this is insecure for publicly reachable administrator accounts, so choose a longer unique password in practice. Rate limiting, RBAC, secure cookies and CSRF remain enabled. The self-signed certificate expires near the end of calendar year 9999; OpenSSL and a local HTTPS integration test accept it, but browser compatibility is not guaranteed. Never send passwords or authenticator seeds in chat.
+On an installed Agent, the installer backs up the app and UI user database, replaces the UI and restricted broker code, restarts only these two services, validates actual HTTPS, login/RBAC, snapshots, heatmap and candle data, and rolls back UI files if acceptance fails. It preserves the gateway, existing TLS, origin, users, settings, market database, MCP and tunnel services. Use `--upgrade` to explicitly request upgrade. Do not run this as a recovery tool for a partially installed gateway.
+
+On a dedicated fresh host, the installer installs prerequisite packages, clones the pinned v2.0.0-rc.2 core, calls its installer (Python environments, Chromium, schemas, identities, systemd services, scheduled jobs and tests), waits for a real first status snapshot, installs the Atlas UI and gateway, generates self-signed TLS and creates a panel administrator. A new host starts with empty market and account databases; no historical data is invented. Credentials, consent, public origin and broker authentication are interactive. In Atlas, configure broker credentials under Settings, start authentication under Mofid login, complete any real OTP, then select Enable automatic data collection. The two collection timers are not silently enabled before broker authentication.
+
+OpenAI tunnel provisioning is separate: obtain an authorized tunnel ID and runtime key and install/configure the official tunnel-client using [the OpenAI guide](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels). The panel works without this external connection. Do not start two runtimes with the same tunnel ID. This installer does not copy an old host's secrets or enroll an external workspace.
+
+## Visual features
+
+- Responsive bilingual RTL/LTR shell, dark/light themes, grouped navigation, command search and a redesigned sign-in page.
+- Actual adjusted daily OHLC/volume chart, line mode, MA20, range selection (30–500 stored observations), pointer and keyboard inspection. Read-only bounded SQL in the fixed-action broker, never arbitrary SQL.
+- Historical adjusted return heatmap with interval and asset type filters, pagination, click-through and freshness labels. Equal-size tiles are not market capitalization. Returns are historical, not live quotes.
+- Real portfolio allocation and holdings table, statistical ranking, coverage bars, and per-symbol return statistics.
+- Live scanner and actual Systemd job states. Running jobs without a measured completion percentage use indeterminate animations. Local service topology and sampled load-average chart (browser-session samples only). No invented progress or prices.
+- Existing login, OTP bridge, user roles, optional MFA, encrypted broker credentials, supported tunnel secret rotation, audit, diagnostic summaries and service controls retained.
 
 ## Operations
 
@@ -31,28 +37,24 @@ portfolio-control-admin change-origin
 portfolio-control-admin rollback
 ```
 
-The inventory prints supported configuration names, not values. Supported existing tunnel secret variables can be replaced via the UI with health checking and rollback. This does not enroll or authorize a new provider tunnel. Mofid credentials are stored through systemd encrypted credentials. The app uses the existing broker account; it does not provision independent Mofid accounts for multiple users. Private broker account data is admin-only. Admin and operator logins use password authentication; TOTP remains optional for newly created users. Public market data is available to other authorized roles.
-
-Installation logs: /var/log/portfolio-control-center/
-Backup directory: /var/backups/portfolio-control-center/
 Application: /opt/portfolio-control-center/
 Configuration: /etc/portfolio-control-center/
 State: /var/lib/portfolio-control-center/
+Logs: /var/log/portfolio-control-center/
+Backups: /var/backups/portfolio-control-center/
 
-## Testing
+Only authorized admins see the shared broker account. The application does not create separate Mofid accounts for every panel user. Minimum panel password length is four characters by request; use a strong unique password for an internet-facing administrator. TLS is self-signed (near year 9999 expiry); verify the certificate fingerprint and trust it securely before sending credentials. External firewall/NAT is not changed. Broker authentication and tunnel enrollment still require provider authorization. No automatic order submission.
 
-The exact installer passed Bash syntax, Python compilation, JavaScript syntax, synthetic HTTP integration, MFA encryption/replay, RBAC, CSRF, symbol search, settings, mock OTP, fault reporting, broker allowlist, origin validation and a local Nginx self-signed TLS test. Chromium navigation was blocked by the test environment. The installer performs additional read-only real-host checks and HTTPS login/RBAC acceptance. Actual Mofid login, actual credential/token rotation, external reachability, full systemd deployment and rollback on a real host, advanced charting, complete parity with all MCP calls, and a comprehensive security review remain to be verified. No automatic order submission is provided.
+## Acceptance and remaining limits
 
-To extract the readable component sources without installing:
+Bash/Python/JavaScript syntax, synthetic HTTP/RBAC/CSRF, password rotation, optional MFA, OTP, real SQLite fixture queries, malformed candle rejection, heatmap, local Nginx HTTPS and secure cookies passed in the test environment. Node logic tests passed for candle/line drawing, tooltip interaction, running scanner, active jobs and allocation donut. Chromium navigation was explicitly blocked by the test environment, so visual browser and mobile QA are not claimed. A full install on a dedicated fresh Ubuntu VM, real provider login and OTP, live database permission checks, upgrade rollback and external tunnel registration still require host acceptance. The installer performs host-side checks and prints the stage and diagnostic log on failure. A successful synthetic test does not establish trading strategy profitability or production security approval.
+
+Existing v3 RC1 deployment on Agent passed the previous real HTTPS/RBAC, 1612-symbol snapshot, IPC and systemd gateway checks. Atlas requires its own live acceptance.
+
+## Source and test options
 
 ```bash
-bash portfolio-control-center-install.sh --extract /root/control-center-source
+bash portfolio-atlas.sh --self-test
+bash portfolio-atlas.sh --extract /root/atlas-source
 ```
-
-## Recover an interrupted initial administrator enrollment
-
-Only if the old Auth Web is still active, no new Control Center units exist, the core auth origin is unchanged, and the UI has no users, rerun the updated installer as `CC_RECOVER_PRE_ENROLL=1 bash portfolio-control-center-install.sh`. The installer checks these conditions and moves the partial UI files, configuration, state, logs and backups to a new root-only recovery directory. Do not use this mode to upgrade a working Control Center. This recovery path must be verified on the real host.
-
-## Agent deployment acceptance — 2026-12-10
-
-The Nginx gateway required explicit FastCGI, uWSGI and SCGI temporary paths inside its writable runtime directory under `ProtectSystem=strict`. The fix passed the real systemd sandbox test, local HTTPS certificate verification, login/RBAC and IPC acceptance on Agent. All four Control Center units were enabled and active, and the original Auth Web was disabled after migration. The same fix is incorporated in the installer linked above. This does not establish external reachability or real Mofid login/OTP acceptance. A clean-host full installation of this corrected installer remains unverified.
+For an interrupted initial administrator enrollment (not a working deployment), use `CC_RECOVER_PRE_ENROLL=1` only if the previous Auth Web is active, no new units exist, the core origin is unchanged and the user DB is empty. The installer checks those conditions before preserving partial files in a root-only recovery directory.
