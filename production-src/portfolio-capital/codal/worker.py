@@ -22,7 +22,7 @@ VERSION="0.1.0-worker"
 MAX_REQUESTS=6
 def require(ok,reason):
     if not ok:raise d.Stop(reason)
-def open_db(path,queue,map_hash,now):
+def open_db(path,queue,map_hash,now,scheduled=False):
     if not path.exists():
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600);os.close(fd)
         db=sqlite3.connect(path)
@@ -43,7 +43,8 @@ CREATE TABLE sightings(run_id INTEGER,seq INTEGER,isin TEXT,trace TEXT,source_sh
     db.execute("PRAGMA foreign_keys=ON")
     meta=dict(db.execute("SELECT key,value FROM meta"))
     require(meta.get("version")==VERSION and meta.get("map_sha256")==map_hash and meta.get("decision")=="NO_TRADE","STATE_SOURCE_MISMATCH")
-    require(meta.get("as_of_iran_date")==now.astimezone(s.TEHRAN).date().isoformat(),"NEW_DATE_REVALIDATION_REQUIRED")
+    if not scheduled:
+        require(meta.get("as_of_iran_date")==now.astimezone(s.TEHRAN).date().isoformat(),"NEW_DATE_REVALIDATION_REQUIRED")
     return db
 def get_queue(path):
     queue,_,map_hash=i.load_map(path)
@@ -68,7 +69,7 @@ def finish(db,rid,isin,status,reason):
     with db:
         db.execute("UPDATE runs SET ended_at=?,status=?,reason=? WHERE id=?",(dt.datetime.now(dt.timezone.utc).isoformat(),status,reason,rid))
         db.execute("UPDATE queue SET status=?,last_error=? WHERE isin=?",(status,reason,isin))
-def run(map_path,out,isin,budget,client,now):
+def run(map_path,out,isin,budget,client,now,scheduled=False):
     require(1<=budget<=MAX_REQUESTS,"REQUEST_BUDGET")
     require(out.is_dir() and not out.is_symlink() and out.stat().st_uid==os.geteuid() and not out.stat().st_mode&0o077,"STATE_DIRECTORY_UNSAFE")
     lockfd=os.open(out/"worker.lock",os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
@@ -76,7 +77,7 @@ def run(map_path,out,isin,budget,client,now):
         try:fcntl.flock(lockfd,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise d.Stop("WORKER_ALREADY_RUNNING") from None
         queue,map_hash=get_queue(map_path)
-        db=open_db(out/"persistent-collection.sqlite3",queue,map_hash,now)
+        db=open_db(out/"persistent-collection.sqlite3",queue,map_hash,now,scheduled=scheduled)
         try:
             require(db.execute("PRAGMA quick_check").fetchall()==[("ok",)],"SQLITE_PRECHECK")
             # An interrupted in-flight attempt is not automatically repeated.
@@ -85,6 +86,29 @@ def run(map_path,out,isin,budget,client,now):
                 for rid,target in interrupted:finish(db,rid,target,"BLOCKED_INTERRUPTED","PREVIOUS_RUN_INTERRUPTED_REVIEW_REQUIRED")
                 raise d.Stop("INTERRUPTED_RUN_REVIEW_REQUIRED")
             require(not db.execute("SELECT 1 FROM queue WHERE status LIKE 'BLOCKED%' LIMIT 1").fetchone(),"BLOCKED_QUEUE_REVIEW_REQUIRED")
+            if scheduled:
+                iran_date=now.astimezone(s.TEHRAN).date()
+                require(dt.date(2026,3,21)<=iran_date<dt.date(2027,3,21),"CALENDAR_YEAR_REVIEW")
+                meta=dict(db.execute("SELECT key,value FROM meta"))
+                require(meta["as_of_iran_date"]<=iran_date.isoformat(),"CLOCK_ROLLBACK")
+                # Expired observations are excluded from active candidates. Keep audit history,
+                # with hard file/storage caps; do not reinterpret old offsets on a new day.
+                with db:
+                    db.execute("UPDATE meta SET value=? WHERE key='as_of_iran_date'",(iran_date.isoformat(),))
+                    db.execute("UPDATE meta SET value=? WHERE key='cutoff'",(s.cutoff(now).isoformat(),))
+                # Fail closed on old state, rather than silently using a stale identity map.
+                mp=json.loads(n.read_fixed(map_path))
+                require(hashlib.sha256(n.read_fixed(map_path)).hexdigest()==map_hash,"MAP_CHANGED")
+                exported=dt.datetime.fromisoformat(mp["market_export_at"])
+                catalog=dt.datetime.fromisoformat(mp["catalog_discovery_at"])
+                require(all(x.tzinfo is not None and 0<=(now-x).total_seconds()<=7*86400 for x in (exported,catalog)),"IDENTITY_MAP_REFRESH_REQUIRED")
+                # One attempt per issuer per pass; budget-exhausted issuers require review.
+                # This avoids endlessly replaying the first six pages of a busy issuer.
+                target=db.execute("SELECT isin FROM queue WHERE status='PENDING' ORDER BY priority,isin LIMIT 1").fetchone()
+                if not target:
+                    print("SCHEDULER_IDLE: NO_PENDING_ISSUER; NO_TRADE",flush=True)
+                    return 0
+                isin=target[0]
             selected=db.execute("SELECT symbol,issuer,status FROM queue WHERE isin=?",(isin,)).fetchone()
             require(selected is not None,"ISSUER_NOT_QUEUED")
             symbol,issuer,previous=selected
@@ -129,11 +153,14 @@ def run(map_path,out,isin,budget,client,now):
                     # Never declare complete history from this undocumented API.
                     if traces and info["counts"].get("OUTSIDE_SIX_MONTH_WINDOW",0)==len(traces):boundary="OLDER_PAGE"
                     elif not traces and requested==1 and head_total==0:boundary="EMPTY_HEAD"
+                    elif scheduled and traces and head_total==len(seen) and head_page==requested and head_page==(head_total+19)//20:
+                        boundary="OBSERVED_LAST_PAGE"
 
                 except d.Stop as ex:
                     reason=str(ex);status="BLOCKED_SOURCE_REVIEW"
                     with db:db.execute("UPDATE requests SET status='STOPPED',evidence_json=COALESCE(evidence_json,?) WHERE run_id=? AND seq=?",(n.dump_key({"reason":reason}),rid,seq))
                     break
+            if scheduled and status=="BUDGET_CHECKPOINT":status="BUDGET_REVIEW_REQUIRED"
             finish(db,rid,isin,status,reason)
             require(db.execute("PRAGMA integrity_check").fetchall()==[("ok",)],"SQLITE_INTEGRITY")
             require(not db.execute("PRAGMA foreign_key_check").fetchall(),"SQLITE_FOREIGN_KEYS")
@@ -152,8 +179,8 @@ def run(map_path,out,isin,budget,client,now):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--map",type=Path,required=True);p.add_argument("--state-dir",type=Path,required=True)
-    p.add_argument("--isin",required=True);p.add_argument("--budget",type=int,required=True)
+    p.add_argument("--isin");p.add_argument("--scheduled",action="store_true");p.add_argument("--budget",type=int,required=True)
     a=p.parse_args()
-    require(d.ISIN.fullmatch(a.isin),"INVALID_ISIN")
-    return run(a.map,a.state_dir,a.isin,a.budget,d.Client(),dt.datetime.now(dt.timezone.utc))
+    require((a.scheduled and a.isin is None) or (not a.scheduled and isinstance(a.isin,str) and d.ISIN.fullmatch(a.isin)),"INVALID_MODE_OR_ISIN")
+    return run(a.map,a.state_dir,a.isin,a.budget,d.Client(),dt.datetime.now(dt.timezone.utc),scheduled=a.scheduled)
 if __name__=="__main__":raise SystemExit(main())
