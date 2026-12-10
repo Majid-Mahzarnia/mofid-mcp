@@ -11,15 +11,15 @@ clear
 (
 set -Eeuo pipefail
 cd /root
-curl -fL --retry 3 "https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/c1bb5e0515c14536b8119902696d30ed6e7f9ef5/control-center/one-click-install.sh" -o portfolio-control-center-install.sh
-echo "fb2e71f4bb2b9709392c030c1edc88ddb8fb7bf48d92f61b92e4968cdf1d5a3f  portfolio-control-center-install.sh" | sha256sum -c -
+curl -fL --retry 3 "https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/3ff4d77ddfc47ce6bcc00a10944a990b5c7e2147/control-center/one-click-install.sh" -o portfolio-control-center-install.sh
+echo "f07d222f134ea0a820e15dc0032986718793aef1c0cd2a1d7c9c87fd7b19b103  portfolio-control-center-install.sh" | sha256sum -c -
 chmod 700 portfolio-control-center-install.sh
 bash -n portfolio-control-center-install.sh
 bash portfolio-control-center-install.sh
 )
 ```
 
-The installer creates a separate app, database, restricted privileged broker, private OTP bridge and Nginx HTTPS gateway. The existing Auth Web is stopped only after private acceptance. The old Auth Web unit and its configuration are retained for rollback. The original MCP auth origin is preserved when valid. An unexpected 443 listener causes an abort. The gateway listens on all IPv4 interfaces; firewall rules and external NAT are not changed. The certificate is self-signed: verify its fingerprint over a trusted channel and establish certificate trust before entering credentials. An authenticator app is required for the initial administrator; never send passwords or authenticator seeds in chat.
+The installer creates a separate app, database, restricted privileged broker, private OTP bridge and Nginx HTTPS gateway. The existing Auth Web is stopped only after private acceptance. The old Auth Web unit and its configuration are retained for rollback. The original MCP auth origin is preserved when valid. An unexpected 443 listener causes an abort. The gateway listens on all IPv4 interfaces; firewall rules and external NAT are not changed. The certificate is self-signed: verify its fingerprint over a trusted channel and establish certificate trust before entering credentials. Panel MFA is optional. The minimum panel password length is four characters by request; this is insecure for publicly reachable administrator accounts, so choose a longer unique password in practice. Rate limiting, RBAC, secure cookies and CSRF remain enabled. The self-signed certificate expires near the end of calendar year 9999; OpenSSL and a local HTTPS integration test accept it, but browser compatibility is not guaranteed. Never send passwords or authenticator seeds in chat.
 
 ## Operations
 
@@ -31,7 +31,7 @@ portfolio-control-admin change-origin
 portfolio-control-admin rollback
 ```
 
-The inventory prints supported configuration names, not values. Supported existing tunnel secret variables can be replaced via the UI with health checking and rollback. This does not enroll or authorize a new provider tunnel. Mofid credentials are stored through systemd encrypted credentials. The app uses the existing broker account; it does not provision independent Mofid accounts for multiple users. Private broker account data is admin-only. Admin and operator logins require TOTP. Public market data is available to other authorized roles.
+The inventory prints supported configuration names, not values. Supported existing tunnel secret variables can be replaced via the UI with health checking and rollback. This does not enroll or authorize a new provider tunnel. Mofid credentials are stored through systemd encrypted credentials. The app uses the existing broker account; it does not provision independent Mofid accounts for multiple users. Private broker account data is admin-only. Admin and operator logins use password authentication; TOTP remains optional for newly created users. Public market data is available to other authorized roles.
 
 Installation logs: /var/log/portfolio-control-center/
 Backup directory: /var/backups/portfolio-control-center/
@@ -48,3 +48,7 @@ To extract the readable component sources without installing:
 ```bash
 bash portfolio-control-center-install.sh --extract /root/control-center-source
 ```
+
+## Recover an interrupted initial administrator enrollment
+
+Only if the old Auth Web is still active, no new Control Center units exist, the core auth origin is unchanged, and the UI has no users, rerun the updated installer as `CC_RECOVER_PRE_ENROLL=1 bash portfolio-control-center-install.sh`. The installer checks these conditions and moves the partial UI files, configuration, state, logs and backups to a new root-only recovery directory. Do not use this mode to upgrade a working Control Center. This recovery path must be verified on the real host.
