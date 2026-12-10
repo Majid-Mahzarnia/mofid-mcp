@@ -42,6 +42,25 @@ class Tests(unittest.TestCase):
         self.assertEqual(q,[])
         with self.assertRaisesRegex(d.Stop,"DUPLICATE_MARKET_ISIN"):
             m.map_rows(rows+rows,c,g)
+    def test_duplicate_and_missing_industries_quarantined(self):
+        rows=[market(1,"الف","نام اول"),market(2,"ب","نام دوم"),market(3,"ج","نام سوم")]
+        companies=[codal(1,"الف","نام اول",93),codal(2,"ب","نام دوم",81),codal(3,"ج","نام سوم",27)]
+        industries=[{"Id":93,"Name":"گروه اول"},{"Id":93,"Name":"فعالیتهای فرهنگی و ورزشی"},{"Id":27,"Name":"فلزات"}]
+        mapped,q,counts=m.map_rows(rows,companies,industries)
+        by={x["symbol"]:x for x in mapped}
+        self.assertEqual(len(mapped),3)
+        self.assertEqual([x["symbol"] for x in q],["ج"])
+        self.assertEqual(by["الف"]["candidate"]["industry_status"],"AMBIGUOUS_INDUSTRY_ID")
+        self.assertIsNone(by["الف"]["candidate"]["industry_name_source"])
+        self.assertEqual(by["الف"]["candidate"]["industry_candidates_source"],["گروه اول","فعالیتهای فرهنگی و ورزشی"])
+        self.assertEqual(by["ب"]["candidate"]["industry_status"],"UNMAPPED_INDUSTRY_ID")
+        self.assertEqual(by["ب"]["collection_route"],"INDUSTRY_REVIEW")
+        self.assertEqual(counts["industry_rows"],3)
+        self.assertEqual(counts["industry_distinct_ids"],2)
+        self.assertEqual(counts["catalog_unmapped_industry_ids"],{"81":1})
+        self.assertEqual(counts["catalog_ambiguous_industry_ids"],{"93":1})
+        self.assertEqual(counts["industry_duplicate_ids"],{"93":["گروه اول","فعالیتهای فرهنگی و ورزشی"]})
+        self.assertFalse(any(x["ranking_eligible"] for x in mapped))
     def test_full_offline_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);src=root/"source";src.mkdir();out=root/"out";out.mkdir()
