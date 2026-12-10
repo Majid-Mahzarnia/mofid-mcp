@@ -39,7 +39,7 @@ def load_map(path):
     require(m.norm(issuer)==m.norm("فولاد مبارکه اصفهان"),"PILOT_ISSUER_MISMATCH")
     return q,issuer,hashlib.sha256(raw).hexdigest()
 
-def inspect(payload,issuer,now):
+def inspect(payload,issuer,now,symbol=SYMBOL):
     require(isinstance(payload,dict) and isinstance(payload.get("Letters"),list),"SEARCH_SCHEMA")
     require(payload.get("IsAttacker") is False,"SOURCE_SECURITY_FLAG_OR_UNKNOWN")
     rows=payload["Letters"]
@@ -47,7 +47,7 @@ def inspect(payload,issuer,now):
     require(type(payload.get("Total")) is int and payload["Total"]>=0 and type(payload.get("Page")) is int and payload["Page"]>=0,"PAGE_METADATA_SCHEMA")
     seen=set();traces=[];kept=[];counts=Counter();dates=[];previous=None;out_of_order=0
     for x in rows:
-        require(isinstance(x,dict) and m.norm(x.get("Symbol"))==m.norm(SYMBOL),"SYMBOL_MISMATCH")
+        require(isinstance(x,dict) and m.norm(x.get("Symbol"))==m.norm(symbol),"SYMBOL_MISMATCH")
         trace=x.get("TracingNo")
         require(type(trace) in (str,int) and re.fullmatch(r"[0-9]{1,20}",str(trace)),"TRACE_SCHEMA")
         trace=str(trace)
@@ -63,7 +63,7 @@ def inspect(payload,issuer,now):
         if published>now:counts["FUTURE_PUBLICATION"]+=1;continue
         if published.date()<s.cutoff(now):counts["OUTSIDE_SIX_MONTH_WINDOW"]+=1;continue
         # The symbol on subsidiary reports is not sufficient issuer evidence.
-        candidate,reason=s.candidate(x,SYMBOL,now)
+        candidate,reason=s.candidate(x,symbol,now)
         name_match=m.norm(x.get("CompanyName"))==m.norm(issuer)
         if candidate is not None and name_match:state="STRICT_TITLE_AND_NAME_CANDIDATE"
         elif not name_match:state="ISSUER_NAME_REVIEW"
