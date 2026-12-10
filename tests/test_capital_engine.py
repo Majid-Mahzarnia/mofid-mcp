@@ -160,7 +160,7 @@ class CapitalTests(unittest.TestCase):
         r["calendar_filter"]["passed"]=True
         self.assertEqual(o.inspect(r,rows,asof,[x[0] for x in rows],record,NOW,capital.legacy.parse_date)["path"],"ESTABLISHED_RESEARCH")
         self.assertEqual(o.inspect(r,rows[:-1],asof,[x[0] for x in rows],record,NOW,capital.legacy.parse_date)["path"],"DATA_REVIEW")
-        old={"model_version":"0.3.0-research","decision":"NO_TRADE","symbols":{"A":{"opportunity_intelligence":{"path":"DATA_REVIEW"}}}}
+        old={"schema_version":"capital.1","model_version":"0.3.0-research","decision":"NO_TRADE","symbols":{"A":{"opportunity_intelligence":{"path":"DATA_REVIEW"}}}}
         self.assertEqual(o.transitions({"A":{"opportunity_intelligence":result}},old)["changes"][0]["after"],"EMERGING_RESEARCH")
         self.assertEqual(o.transitions({},None)["status"],"BASELINE_ONLY")
 
