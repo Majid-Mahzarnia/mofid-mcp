@@ -27,6 +27,8 @@ MISSING_RETRY_SECONDS = 1800
 # INDEPENDENT_FINANCIAL_COLLECTION_V95A
 NEW_HISTORY_RESERVE = 8
 
+PRIMARY_HISTORY_RESERVE = 4
+
 MAX_PORTFOLIO_AGE_SECONDS = 86400
 
 GROUPS = {
@@ -254,6 +256,58 @@ def select_batch(rows, run_id):
 
         selection_epoch = time.time()
 
+        active_history_cooldowns = set()
+
+        if conn.execute("""
+            SELECT 1 FROM sqlite_master
+            WHERE type='table'
+              AND name='history_retry_state'
+        """).fetchone():
+
+            active_history_cooldowns = {
+                row[0]
+                for row in conn.execute("""
+                    SELECT isin
+                    FROM history_retry_state
+                    WHERE attempted_epoch <= ?
+                      AND retry_after_epoch > ?
+                """, (
+                    selection_epoch,
+                    selection_epoch
+                ))
+            }
+
+        secondary_ids = {
+            row[0]
+            for row in conn.execute("""
+                SELECT u.isin
+                FROM market_universe u
+                JOIN market_universe p
+                  ON p.isin=SUBSTR(u.isin,1,11)||'1'
+                WHERE u.asset_group='EQUITY'
+                  AND p.asset_group='EQUITY'
+                  AND SUBSTR(u.isin,-1)='3'
+                  AND u.symbol=p.symbol||'3'
+                  AND u.company=p.company
+                  AND p.company<>''
+            """)
+        }
+
+        def history_priority(row):
+
+            isin = row["symbolIsin"]
+
+            if (
+                row["marketUnit"] == 1
+                and isin.endswith("1")
+            ):
+                return 0
+
+            if isin in secondary_ids:
+                return 2
+
+            return 1
+
         selected = []
         selected_ids = set()
         priorities = {}
@@ -347,6 +401,14 @@ def select_batch(rows, run_id):
                         row["symbolIsin"], 0
                     ) >= 60 else 1,
 
+                    history_priority(row)
+                        if history.get(
+                            row["symbolIsin"], 0
+                        ) < 60 else 0,
+
+                    row["symbolIsin"]
+                        in active_history_cooldowns,
+
                     selected_before.get(
                         row["symbolIsin"], {}
                     ).get("last_selected_epoch", 0),
@@ -369,6 +431,49 @@ def select_batch(rows, run_id):
             max(0, coverage_limit - len(selected))
         )
 
+        primary_candidates = [
+            row for row in queues.get(1, [])
+            if row["symbolIsin"].endswith("1")
+            and history.get(row["symbolIsin"], 0) < 60
+            and row["symbolIsin"]
+                not in active_history_cooldowns
+        ]
+
+        primary_candidates.sort(
+            key=lambda row: (
+                selected_before.get(
+                    row["symbolIsin"], {}
+                ).get("last_selected_epoch", 0),
+                -row["value"],
+                row["symbolIsin"]
+            )
+        )
+
+        primary_selected = 0
+
+        for row in primary_candidates:
+
+            if primary_selected >= min(
+                PRIMARY_HISTORY_RESERVE,
+                history_target
+            ):
+                break
+
+            if add(row, "PRIMARY_HISTORY_PRIORITY"):
+
+                queues[1].remove(row)
+                history_reserved += 1
+                primary_selected += 1
+
+        import sys
+
+        print(
+            "PRIMARY_HISTORY_RESERVED:",
+            primary_selected,
+            file=sys.stderr,
+            flush=True
+        )
+
         while history_reserved < history_target:
 
             progress = False
@@ -385,6 +490,8 @@ def select_batch(rows, run_id):
                         ) < 60
                         and row["symbolIsin"]
                             not in selected_ids
+                        and row["symbolIsin"]
+                            not in active_history_cooldowns
                     ),
                     None
                 )

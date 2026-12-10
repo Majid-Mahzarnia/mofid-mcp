@@ -1,4 +1,5 @@
 import os
+import sys
 import re
 import json
 import math
@@ -500,8 +501,11 @@ def seed_existing_history():
 
 def validate_latest_date(rows, trade_date):
 
-    if len(rows) < 60:
-        raise ValueError("INSUFFICIENT_HISTORY")
+    # Storage validation must remain independent
+    # of minimum analytical history requirements.
+
+    if not rows:
+        raise ValueError("EMPTY_HISTORY")
 
     last_date = datetime.fromtimestamp(
         rows[-1][0],
@@ -563,7 +567,7 @@ def adjustment_changed(old_rows, new_rows):
 
     return False
 
-def incremental_chart(
+def _incremental_chart_original(
     request_data,
     context,
     isin,
@@ -701,6 +705,31 @@ def incremental_chart(
             trade_date
         )
 
+        # Reject destructive replacement when the
+        # new response does not cover stored history.
+
+        if replace and cached:
+
+            old_times = {row[0] for row in cached}
+            new_times = {row[0] for row in received}
+
+            if not old_times.issubset(new_times):
+
+                print(
+                    "HISTORY_REPLACEMENT_BLOCKED",
+                    isin,
+                    "EXISTING", len(cached),
+                    "RECEIVED", len(received),
+                    "MISSING_EXISTING",
+                    len(old_times - new_times),
+                    file=sys.stderr,
+                    flush=True
+                )
+
+                raise ValueError(
+                    "INCOMPLETE_HISTORY_REPLACEMENT"
+                )
+
         with conn:
 
             store_candles(
@@ -728,6 +757,19 @@ def incremental_chart(
                 len(received)
             )
 
+        if len(calculation_rows) < 60:
+
+            print(
+                "LIMITED_HISTORY_STORED",
+                isin,
+                "CANDLES",
+                len(calculation_rows),
+                "ANALYSIS_ELIGIBLE",
+                False,
+                file=sys.stderr,
+                flush=True
+            )
+
         print(
             "HISTORY_SYNC",
             isin,
@@ -736,6 +778,7 @@ def incremental_chart(
             len(received),
             "LOCAL_HISTORY",
             len(calculation_rows),
+            file=sys.stderr,
             flush=True
         )
 
@@ -745,6 +788,185 @@ def incremental_chart(
 
     finally:
         conn.close()
+
+
+# HISTORY_RETRY_CONTROL_V1
+
+HISTORY_RETRY_DELAYS = {
+    "LIMITED_HISTORY": 21600,
+    "INSUFFICIENT_HISTORY": 21600,
+    "EMPTY_HISTORY": 43200,
+    "PRICE_DATE_MISMATCH": 7200,
+    "INVALID_CHART_STATUS": 7200,
+    "INCOMPLETE_HISTORY_REPLACEMENT": 21600
+}
+
+
+def history_retry_database():
+
+    conn = database()
+
+    try:
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS history_retry_state (
+                isin TEXT PRIMARY KEY,
+                trade_date TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                attempted_epoch REAL NOT NULL,
+                retry_after_epoch REAL NOT NULL
+            )
+        """)
+
+        conn.commit()
+
+        return conn
+
+    except Exception:
+
+        conn.close()
+        raise
+
+
+def history_retry_record(isin, trade_date, reason):
+
+    delay = HISTORY_RETRY_DELAYS[reason]
+    epoch = time.time()
+
+    conn = history_retry_database()
+
+    try:
+
+        with conn:
+
+            conn.execute("""
+                INSERT INTO history_retry_state (
+                    isin,
+                    trade_date,
+                    reason,
+                    attempted_epoch,
+                    retry_after_epoch
+                )
+                VALUES (?, ?, ?, ?, ?)
+
+                ON CONFLICT(isin)
+                DO UPDATE SET
+                    trade_date=excluded.trade_date,
+                    reason=excluded.reason,
+                    attempted_epoch=excluded.attempted_epoch,
+                    retry_after_epoch=excluded.retry_after_epoch
+            """, (
+                isin,
+                trade_date,
+                reason,
+                epoch,
+                epoch + delay
+            ))
+
+    finally:
+
+        conn.close()
+
+
+def incremental_chart(
+    request_data,
+    context,
+    isin,
+    start,
+    end,
+    trade_date,
+    run_id
+):
+
+    conn = history_retry_database()
+
+    try:
+
+        state = conn.execute("""
+            SELECT
+                trade_date,
+                reason,
+                attempted_epoch,
+                retry_after_epoch
+            FROM history_retry_state
+            WHERE isin = ?
+        """, (isin,)).fetchone()
+
+        epoch = time.time()
+
+        if (
+            state
+            and state[0] == trade_date
+            and state[2] <= epoch < state[3]
+        ):
+
+            print(
+                "HISTORY_COOLDOWN_SKIP:",
+                isin,
+                state[1],
+                file=sys.stderr,
+                flush=True
+            )
+
+            raise ValueError("HISTORY_COOLDOWN_ACTIVE")
+
+    finally:
+
+        conn.close()
+
+    try:
+
+        chart = _incremental_chart_original(
+            request_data,
+            context,
+            isin,
+            start,
+            end,
+            trade_date,
+            run_id
+        )
+
+    except ValueError as exc:
+
+        reason = str(exc)
+
+        if reason in HISTORY_RETRY_DELAYS:
+
+            history_retry_record(
+                isin,
+                trade_date,
+                reason
+            )
+
+        raise
+
+    if len(chart["c"]) < 60:
+
+        history_retry_record(
+            isin,
+            trade_date,
+            "LIMITED_HISTORY"
+        )
+
+    else:
+
+        conn = history_retry_database()
+
+        try:
+
+            with conn:
+
+                conn.execute("""
+                    DELETE FROM history_retry_state
+                    WHERE isin = ?
+                """, (isin,))
+
+        finally:
+
+            conn.close()
+
+    return chart
+
 
 def cached_financial(
     request_data,

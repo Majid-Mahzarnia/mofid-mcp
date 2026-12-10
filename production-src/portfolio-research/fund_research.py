@@ -31,9 +31,110 @@ def timestamp(value):
         tzinfo=TEHRAN
     )
 
+
+def historical_nav(db, now):
+
+    results = {}
+
+    rows = db.execute("""
+        SELECT isin, observed_at, payload_json
+        FROM fund_nav_observations
+        WHERE status = 'VALID'
+        ORDER BY observed_at DESC, run_id DESC
+    """)
+
+    for isin, observed_at, raw in rows:
+
+        if isin in results:
+            continue
+
+        try:
+
+            data = json.loads(raw)
+
+            if data.get("validated") is not True:
+                continue
+
+            if data.get("identity_validation") != "RESPONSE_ISIN":
+                continue
+
+            nav = data.get("nav_cancel_irr")
+            price = data.get("market_price_irr")
+
+            if not positive(nav) or not positive(price):
+                continue
+
+            observed = timestamp(observed_at)
+            nt = timestamp(data.get("nav_date"))
+            qt = timestamp(data.get("quote_date"))
+
+            if observed > now:
+                continue
+
+            ages = (
+                (observed - nt).total_seconds(),
+                (observed - qt).total_seconds()
+            )
+
+            if min(ages) < -300 or max(ages) > 86400:
+                continue
+
+            if nt.astimezone(TEHRAN).date() != \
+               qt.astimezone(TEHRAN).date():
+                continue
+
+            if abs((nt - qt).total_seconds()) > 7200:
+                continue
+
+            premium = (price / nav - 1) * 100
+
+            stored = data.get("premium_percent")
+
+            if (
+                not isinstance(stored, (int, float))
+                or isinstance(stored, bool)
+                or not math.isfinite(stored)
+                or not math.isfinite(premium)
+                or abs(stored - premium) > 0.001
+            ):
+                continue
+
+            results[isin] = {
+                "status": "HISTORICALLY_VALID",
+                "observed_at": observed.isoformat(),
+                "nav_date": nt.isoformat(),
+                "quote_date": qt.isoformat(),
+                "nav_irr": nav,
+                "market_price_irr": price,
+                "premium_percent": round(premium, 4),
+                "nav_age_hours": round(
+                    (now - nt).total_seconds() / 3600, 3
+                ),
+                "quote_age_hours": round(
+                    (now - qt).total_seconds() / 3600, 3
+                ),
+                "valid_at_observation": True,
+                "current_quote_verified": False,
+                "ranking_eligible": False,
+                "trade_signal": False
+            }
+
+        except (
+            ValueError,
+            TypeError,
+            AttributeError,
+            OverflowError
+        ):
+            continue
+
+    return results
+
+
 def research(db):
 
     now = datetime.now(timezone.utc)
+
+    historical = historical_nav(db, now)
 
     counts = Counter()
     groups = Counter()
@@ -165,12 +266,18 @@ def research(db):
                 else "INVALID_SOURCE"
             )
 
+        item["last_valid_historical_nav"] = historical.get(isin)
+
         counts[item["status"]] += 1
         results[isin] = item
 
     return {
         "status": "OK",
-        "model": "NAV_RESEARCH_V1",
+        "model": "NAV_RESEARCH_V2",
+        "historically_valid_nav": sum(
+            isin in historical for isin in results
+        ),
+        "historical_nav_included_in_scoring": False,
         "fund_count": len(results),
         "status_counts": dict(counts),
         "fund_groups": dict(groups),

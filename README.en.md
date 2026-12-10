@@ -11,9 +11,9 @@ sudo bash install.sh
 
 [Fresh-host installer guide](docs/AUTO_INSTALL.md). Dedicated fresh Ubuntu only; end-to-end installation has not yet been verified.
 
-[فارسی](README.md) | [Release notes and deployment limits](docs/RELEASE_2.0.0-rc.1.md)
+[فارسی](README.md) | [Release notes and deployment limits](docs/RELEASE_2.0.0-rc.2.md)
 
-**Release:** `2.0.0-rc.1`, operational decision support release candidate. No order placement.
+**Release:** `2.0.0-rc.2`, operational decision support release candidate. No order placement.
 
 Independent Mofid brokerage portfolio monitoring and Iranian market analytics. The deployed release has 31 MCP tools, a standalone local CLI, cached real portfolio reporting, market history and ranking, an exploratory strategy gate, conditional action plans, position sizing, risk concentration checks, a SQLite WAL keeper and scheduled backup support.
 

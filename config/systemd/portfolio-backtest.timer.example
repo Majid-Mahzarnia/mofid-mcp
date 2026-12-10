@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule Automatic Portfolio Backtests
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=30min
+AccuracySec=5s
+Unit=portfolio-backtest.service
+
+[Install]
+WantedBy=timers.target

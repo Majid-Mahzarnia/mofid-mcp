@@ -1,6 +1,6 @@
 # Portfolio standalone CLI
 
-Current CLI release: `2.0.0-rc.1`. Run on a configured Portfolio Monitor host.
+Current CLI release: `2.0.0-rc.2`. Run on a configured Portfolio Monitor host.
 
 The command wrapper dispatches research commands to the independent research CLI.
 The other commands use the local MCP endpoint at `127.0.0.1:8000/mcp`.

@@ -490,12 +490,34 @@ def collect_extended(
 
                 except Exception as exc:
 
-                    if "STOP_HTTP_" in str(exc):
+                    reason = str(exc)
+
+                    if (
+                        "STOP_HTTP_" in reason
+                        or "AUTH_REQUIRED" in reason
+                        or "SESSION_CHECK_REQUIRED" in reason
+                    ):
                         raise
 
-                    item["status"] = (
-                        "HISTORY_UNAVAILABLE"
-                    )
+                    if reason == "HISTORY_COOLDOWN_ACTIVE":
+
+                        metrics = historical_metrics(isin)
+                        item["technical"] = metrics
+
+                        if metrics["history_count"] >= 60:
+                            item["status"] = (
+                                "DESCRIPTIVE_ANALYSIS_AVAILABLE"
+                            )
+                        elif metrics["history_count"] > 0:
+                            item["status"] = "LIMITED_HISTORY"
+                        else:
+                            item["status"] = "HISTORY_UNAVAILABLE"
+
+                        item["history_retry_status"] = "COOLDOWN"
+
+                    else:
+
+                        item["status"] = "HISTORY_UNAVAILABLE"
 
                     item["error_type"] = (
                         type(exc).__name__

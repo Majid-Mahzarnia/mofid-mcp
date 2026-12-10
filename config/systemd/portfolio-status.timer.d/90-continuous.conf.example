@@ -1,0 +1,4 @@
+[Timer]
+OnUnitInactiveSec=
+OnUnitInactiveSec=30s
+AccuracySec=1s

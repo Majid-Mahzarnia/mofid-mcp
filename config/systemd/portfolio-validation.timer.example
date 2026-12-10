@@ -1,0 +1,11 @@
+[Unit]
+Description=Continuous Portfolio Historical Model Validation
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+AccuracySec=5s
+Unit=portfolio-validation.service
+
+[Install]
+WantedBy=timers.target

@@ -9,6 +9,7 @@ import tempfile
 import subprocess
 
 from pathlib import Path
+from statistical_ranking import build_statistical_ranking
 from collections import Counter, defaultdict
 from contextlib import closing
 from datetime import datetime, timezone
@@ -401,6 +402,76 @@ def technical_fields(payload):
 
     return result
 
+
+def export_return_statistics(payload):
+
+    indicators = payload.get("indicators", {})
+
+    if not isinstance(indicators, dict):
+        return None
+
+    stats = indicators.get("return_statistics")
+
+    if not isinstance(stats, dict):
+        return None
+
+    if stats.get("basis") != "ADJUSTED_CLOSE_TO_CLOSE":
+        return None
+
+    result = select_fields(stats, (
+        "basis",
+        "scope",
+        "zero_volume_excluded",
+        "flat_returns_in_denominator",
+        "available_candles",
+        "available_returns"
+    ))
+
+    windows = stats.get("windows", {})
+
+    if not isinstance(windows, dict):
+        return None
+
+    result["windows"] = {}
+
+    allowed_fields = (
+        "status",
+        "observations",
+        "required_returns",
+        "available_returns",
+        "positive_days",
+        "negative_days",
+        "flat_days",
+        "positive_percent",
+        "negative_percent",
+        "flat_percent",
+        "cumulative_return_percent",
+        "average_daily_return_percent",
+        "average_positive_return_percent",
+        "average_negative_return_percent",
+        "daily_profit_factor",
+        "maximum_drawdown_percent",
+        "longest_positive_streak",
+        "longest_negative_streak",
+        "positive_days_above_50_percent"
+    )
+
+    for key in (
+        "all", "1", "3", "5",
+        "10", "30", "90", "240"
+    ):
+
+        item = windows.get(key)
+
+        if isinstance(item, dict):
+
+            result["windows"][key] = select_fields(
+                item, allowed_fields
+            )
+
+    return result
+
+
 def enrich_research(symbols):
     count = 0
 
@@ -434,6 +505,12 @@ def enrich_research(symbols):
                 "candle_count": candles,
                 "last_candle_date": safe_text(day, 32),
                 "calculated_at": safe_text(calculated, 64),
+                "engine_version": safe_text(
+                    payload.get("engine_version"), 32
+                ),
+                "return_statistics": (
+                    export_return_statistics(payload)
+                ),
                 "technical_fields": fields,
                 "technical_fields_exported": len(fields),
                 "live_quote_verified": False,
@@ -920,7 +997,7 @@ def independent_validation_status():
         if path.stat().st_size > 2000000:
             return {"status": "REPORT_TOO_LARGE"}
         report = json.loads(path.read_text(encoding="utf-8"))
-        if report.get("version") != "1.0.0":
+        if report.get("version") not in ("1.0.0", "1.1.0"):
             return {"status": "UNSUPPORTED_REPORT"}
         age = time.time() - report["generated_epoch"]
         report["report_age_seconds"] = round(age)
@@ -1105,6 +1182,10 @@ def main():
 
     sections["quality"] = section(
         lambda: quality_status(symbols)
+    )
+
+    sections["statistical_ranking"] = section(
+        lambda: build_statistical_ranking(symbols)
     )
 
     failed = [

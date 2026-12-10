@@ -11,8 +11,8 @@ cd "$(dirname "$(readlink -f "$0")")"
 source /etc/os-release
 [[ $ID == ubuntu && $(ps -p 1 -o comm=) == systemd ]] || die "Ubuntu with systemd required."
 components=(mofid-agent mofid-auth-web portfolio-mcp portfolio-cli portfolio-research portfolio-status)
-units=(mofid-browser mofid-market mofid-refresh portfolio-mcp portfolio-status portfolio-wal-keeper portfolio-research portfolio-universe portfolio-fundamental portfolio-quality portfolio-validation portfolio-backup)
-timers=(mofid-market mofid-refresh portfolio-status portfolio-research portfolio-universe portfolio-fundamental portfolio-quality portfolio-backup)
+units=(mofid-browser mofid-market mofid-refresh portfolio-mcp portfolio-status portfolio-wal-keeper portfolio-research portfolio-universe portfolio-fundamental portfolio-quality portfolio-validation portfolio-backup portfolio-backtest)
+timers=(mofid-market mofid-refresh portfolio-status portfolio-research portfolio-universe portfolio-fundamental portfolio-quality portfolio-backup portfolio-validation portfolio-backtest)
 agent_run(){
   local uid
   uid=$(id -u mofid-agent)
@@ -236,6 +236,28 @@ for u in portfolio-research portfolio-universe portfolio-fundamental portfolio-q
   install -d -m 755 "/etc/systemd/system/$u.service.d"
   install -m 644 "config/systemd/$u.service.d/90-wal-keeper.conf.example" "/etc/systemd/system/$u.service.d/90-wal-keeper.conf"
 done
+# Continuous research and backtest configuration.
+
+for u in portfolio-research portfolio-universe portfolio-fundamental portfolio-quality portfolio-status portfolio-backtest; do
+
+  install -d -m 755 "/etc/systemd/system/$u.timer.d"
+
+  install -m 644 \
+    "config/systemd/$u.timer.d/90-continuous.conf.example" \
+    "/etc/systemd/system/$u.timer.d/90-continuous.conf"
+
+done
+
+install -m 644 \
+  config/systemd/portfolio-research.service.d/90-resources.conf.example \
+  /etc/systemd/system/portfolio-research.service.d/90-resources.conf
+
+install -d -m 755 /etc/systemd/system/portfolio-backtest.service.d
+
+install -m 644 \
+  config/systemd/portfolio-backtest.service.d/90-full-market.conf.example \
+  /etc/systemd/system/portfolio-backtest.service.d/90-full-market.conf
+
 install -d -m 755 /etc/systemd/system/portfolio-mcp.service.d
 install -m 644 config/systemd/portfolio-mcp.service.d/security.conf.example /etc/systemd/system/portfolio-mcp.service.d/90-security.conf
 cat >/etc/systemd/system/portfolio-mcp.service.d/10-local.conf <<'EOF'
@@ -290,7 +312,7 @@ done
 [[ $ready == 1 ]] || die "Local MCP/browser socket not ready."
 python3 -m unittest discover -s tests -p test_operational_release.py
 portfolio verify
-systemctl enable --now portfolio-research.timer portfolio-universe.timer portfolio-fundamental.timer portfolio-quality.timer portfolio-status.timer portfolio-backup.timer
+systemctl enable --now portfolio-research.timer portfolio-universe.timer portfolio-fundamental.timer portfolio-quality.timer portfolio-status.timer portfolio-backup.timer portfolio-validation.timer portfolio-backtest.timer
 echo "LOCAL_INSTALL: PASS (broker data and optional integrations not yet verified)"
 echo "Optional: sudo bash install.sh --credentials; sudo bash install.sh --auth-web"
 echo "Optional ChatGPT tunnel: enroll using your own authorized account, see docs/CHATGPT.md."

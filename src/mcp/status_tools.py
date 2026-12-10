@@ -227,7 +227,7 @@ def register_status_tools(mcp):
             "status": quality.get(
                 "status", "UNAVAILABLE"
             ),
-            "release": "2.0.0-rc.1",
+            "release": "2.0.0-rc.2",
             **meta,
             "quality_report_stale": quality.get(
                 "report_stale"
@@ -260,7 +260,7 @@ def register_status_tools(mcp):
                 if meta["snapshot_stale"]
                 else data["status"]
             ),
-            "release": "2.0.0-rc.1",
+            "release": "2.0.0-rc.2",
             "snapshot_version": data["version"],
             **meta,
             "sections": {

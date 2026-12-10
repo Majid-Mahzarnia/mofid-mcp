@@ -14,7 +14,7 @@ import time
 import urllib.request
 import urllib.error
 
-VERSION = "2.0.0-rc.1"
+VERSION = "2.0.0-rc.2"
 MCP_URL = "http://127.0.0.1:8000/mcp"
 TUNNEL_HEALTH = "http://127.0.0.1:8080/health?details=true"
 

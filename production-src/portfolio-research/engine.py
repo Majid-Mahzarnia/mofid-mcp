@@ -12,7 +12,7 @@ import sqlite3
 import statistics
 import time
 
-VERSION = "9.0.0"
+VERSION = "9.1.0"
 
 SOURCE = pathlib.Path(
     "/home/mofid-agent/database/market.db"
@@ -25,7 +25,6 @@ STATE = pathlib.Path(
 TARGET = STATE / "research.db"
 
 MIN_HISTORY = 60
-MAX_HISTORY = 520
 FRESHNESS_DAYS = 4
 
 IRAN = dt.timezone(dt.timedelta(hours=3, minutes=30))
@@ -313,6 +312,137 @@ def validate(rows):
     return records
 
 
+
+def return_statistics(records):
+
+    prices = [
+        r[4]
+        for r in records
+        if r[5] > 0
+    ]
+
+    returns = [
+        (b / a - 1) * 100
+        for a, b in zip(prices, prices[1:])
+    ]
+
+    def longest_streak(values, positive):
+
+        best = current = 0
+
+        for value in values:
+
+            matches = (
+                value > 0 if positive
+                else value < 0
+            )
+
+            current = current + 1 if matches else 0
+            best = max(best, current)
+
+        return best
+
+    def summarize(window=None):
+
+        if window is not None and len(returns) < window:
+
+            return {
+                "status": "INSUFFICIENT_HISTORY",
+                "required_returns": window,
+                "available_returns": len(returns)
+            }
+
+        values = (
+            returns if window is None
+            else returns[-window:]
+        )
+
+        count = len(values)
+
+        if not count:
+
+            return {
+                "status": "INSUFFICIENT_HISTORY",
+                "observations": 0
+            }
+
+        closes = prices[-count - 1:]
+
+        positive = [x for x in values if x > 0]
+        negative = [x for x in values if x < 0]
+        flat = count - len(positive) - len(negative)
+
+        positive_sum = sum(positive)
+        negative_sum = abs(sum(negative))
+
+        return {
+            "status": "VALID",
+            "observations": count,
+            "positive_days": len(positive),
+            "negative_days": len(negative),
+            "flat_days": flat,
+            "positive_percent": round(
+                100 * len(positive) / count, 6
+            ),
+            "negative_percent": round(
+                100 * len(negative) / count, 6
+            ),
+            "flat_percent": round(
+                100 * flat / count, 6
+            ),
+            "cumulative_return_percent": round(
+                (closes[-1] / closes[0] - 1) * 100, 6
+            ),
+            "average_daily_return_percent": round(
+                statistics.mean(values), 6
+            ),
+            "average_positive_return_percent": (
+                round(statistics.mean(positive), 6)
+                if positive else None
+            ),
+            "average_negative_return_percent": (
+                round(statistics.mean(negative), 6)
+                if negative else None
+            ),
+            "daily_profit_factor": (
+                round(positive_sum / negative_sum, 6)
+                if negative_sum else None
+            ),
+            "maximum_drawdown_percent": round(
+                drawdown(closes), 6
+            ),
+            "longest_positive_streak": longest_streak(
+                values, True
+            ),
+            "longest_negative_streak": longest_streak(
+                values, False
+            ),
+            "positive_days_above_50_percent": (
+                len(positive) * 2 > count
+            )
+        }
+
+    result = {
+        "basis": "ADJUSTED_CLOSE_TO_CLOSE",
+        "scope": "ALL_STORED_VALID_HISTORY",
+        "zero_volume_excluded": True,
+        "flat_returns_in_denominator": True,
+        "available_candles": len(prices),
+        "available_returns": len(returns),
+        "windows": {
+            "all": summarize()
+        }
+    }
+
+    for window in (1, 3, 5, 10, 30, 90, 240):
+
+        result["windows"][str(window)] = summarize(
+            window
+        )
+
+    return result
+
+
 def calculate(records):
 
     c = [r[4] for r in records]
@@ -403,6 +533,7 @@ def calculate(records):
 
     return {
         "last_close": c[-1],
+        "return_statistics": return_statistics(records),
         "sma20": sma20,
         "sma50": sma50,
         "sma200": sma200,
@@ -691,10 +822,8 @@ def main():
                     WHERE isin = ?
                       AND adjusted = 1
                     ORDER BY candle_time DESC
-                    LIMIT ?
                 """, (
                     row["isin"],
-                    MAX_HISTORY
                 )).fetchall()
 
                 result, fingerprint, cached = analyze(

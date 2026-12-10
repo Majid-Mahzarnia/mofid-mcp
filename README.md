@@ -11,9 +11,9 @@ sudo bash install.sh
 
 [راهنمای نصب خودکار](docs/AUTO_INSTALL.md). فقط روی Ubuntu تازه؛ نصب سرتاسری هنوز آزمایش نشده است.
 
-[English](README.en.md) | [Release notes / limitations](docs/RELEASE_2.0.0-rc.1.md)
+[English](README.en.md) | [Release notes / limitations](docs/RELEASE_2.0.0-rc.2.md)
 
-**نسخه:** `2.0.0-rc.1` — Release Candidate عملیاتی، بدون ثبت سفارش.
+**نسخه:** `2.0.0-rc.2` — Release Candidate عملیاتی، بدون ثبت سفارش.
 
 این پروژه مستقل از کارگزاری مفید است و برای دریافت و پایش پرتفوی، جمع‌آوری اطلاعات بازار سرمایه ایران و ارائه تحلیل و برنامه تصمیم‌گیری مشروط از طریق MCP و CLI طراحی شده است.
 
@@ -48,7 +48,7 @@ portfolio call get_release_status
 - [نمونه‌های systemd](config/systemd/): فقط الگوهای قابل بازبینی؛ آماده نصب کورکورانه نیستند.
 - [تنظیمات نمونه](config/auth-url.env.example): آدرس HTTPS باید در میزبان به‌صورت خصوصی پیکربندی شود.
 - [طرح دیتابیس بازار](database/market-schema.sql) و [طرح دیتابیس Research](database/research-schema.sql): فاقد اطلاعات حساب.
-- [راهنمای انتشار و استقرار](docs/RELEASE_2.0.0-rc.1.md).
+- [راهنمای انتشار و استقرار](docs/RELEASE_2.0.0-rc.2.md).
 - [تست‌های آفلاین](tests/test_operational_release.py).
 
 مستندات و اسکریپت‌های نصب قدیمی مخزن برای نسخه‌های قبلی هستند. نصب کامل از صفر با این RC هنوز تأیید نشده است. پیش از نصب روی میزبان تازه، وابستگی‌ها، مسیرها، هویت سرویس‌ها، تنظیمات خصوصی، TLS و دسترسی‌ها را بررسی کنید.

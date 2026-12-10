@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import os
 import json
@@ -73,6 +74,123 @@ def summary(trades, scenario):
         )
     }
 
+
+# VALIDATION_FINGERPRINT_V2
+
+FINGERPRINT_FILE = OUT.parent / "fingerprint.json"
+
+
+def source_fingerprint(ids, datasets, groups, skipped):
+
+    digest = hashlib.sha256()
+
+    sources = (
+        Path(__file__),
+        Path("/opt/mofid-agent/market_backtest_v2.py"),
+        Path("/opt/mofid-agent/market_trade_levels.py"),
+        Path("/opt/mofid-agent/market_storage.py")
+    )
+
+    for path in sources:
+
+        digest.update(str(path).encode())
+
+        digest.update(
+            hashlib.sha256(
+                path.read_bytes()
+            ).digest()
+        )
+
+    def add(value):
+
+        digest.update(json.dumps(
+            value,
+            sort_keys=True,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":")
+        ).encode())
+
+        digest.update(b"\\n")
+
+    add(ids)
+    add(dict(skipped))
+
+    for isin in sorted(datasets):
+
+        add(isin)
+        add(groups.get(isin) or "UNKNOWN")
+
+        for candle in datasets[isin]:
+
+            add(candle)
+
+    return digest.hexdigest()
+
+
+def report_fingerprint():
+
+    return hashlib.sha256(
+        OUT.read_bytes()
+    ).hexdigest()
+
+
+def fingerprint_matches(fingerprint):
+
+    try:
+
+        state = json.loads(
+            FINGERPRINT_FILE.read_text()
+        )
+
+        report = json.loads(OUT.read_text())
+
+        return (
+            state.get("fingerprint") == fingerprint
+            and state.get("report_sha256")
+                == report_fingerprint()
+            and report.get("status")
+                == "COMPLETED_EXPLORATORY"
+            and report.get("version") == "1.1.0"
+        )
+
+    except (OSError, ValueError, AttributeError):
+
+        return False
+
+
+def save_fingerprint(fingerprint):
+
+    fd, tmp = tempfile.mkstemp(
+        dir=OUT.parent,
+        prefix=".validation-fingerprint-"
+    )
+
+    try:
+
+        with os.fdopen(fd, "w") as stream:
+
+            json.dump({
+                "fingerprint": fingerprint,
+                "report_sha256": report_fingerprint(),
+                "completed_at": datetime.now(
+                    timezone.utc
+                ).isoformat()
+            }, stream, allow_nan=False)
+
+            stream.flush()
+            os.fsync(stream.fileno())
+
+        os.chmod(tmp, 0o640)
+
+        os.replace(tmp, FINGERPRINT_FILE)
+
+    finally:
+
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def main():
 
     started = time.monotonic()
@@ -123,6 +241,24 @@ def main():
     finally:
 
         db.close()
+
+    fingerprint = source_fingerprint(
+        ids,
+        datasets,
+        groups,
+        skipped
+    )
+
+    print("SOURCE_FINGERPRINT:", fingerprint, flush=True)
+
+    if fingerprint_matches(fingerprint):
+
+        print(
+            "STATUS: VALIDATION_SKIPPED_UNCHANGED_DATA",
+            flush=True
+        )
+
+        return
 
     dates = sorted({
         c["time"]
@@ -248,7 +384,8 @@ def main():
             if not violations
             else "DATA_VIOLATIONS"
         ),
-        "version": "1.0.0",
+        "version": "1.1.0",
+        "source_fingerprint": fingerprint,
         "generated_at": datetime.now(
             timezone.utc
         ).isoformat(),
@@ -313,6 +450,15 @@ def main():
 
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+    if report["status"] == "COMPLETED_EXPLORATORY":
+
+        save_fingerprint(fingerprint)
+
+        print(
+            "STATUS: VALIDATION_FINGERPRINT_SAVED",
+            flush=True
+        )
 
     print(
         "MODEL_VALIDATION:",

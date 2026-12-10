@@ -18,7 +18,7 @@ def test_connection() -> dict:
     return {
         "status": "OK",
         "server": "agent",
-        "version": "2.0.0-rc.1",
+        "version": "2.0.0-rc.2",
         "time": datetime.now(timezone.utc).isoformat()
     }
 
