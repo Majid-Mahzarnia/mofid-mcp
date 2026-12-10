@@ -15,7 +15,7 @@ import statements as s
 import multisheet as m
 import normalization_preflight as n
 
-VERSION="0.1.0-accounting-pilot"
+VERSION="0.1.1-accounting-pilot"
 PERIOD="1405/06/31"
 PRIOR_FLOW="1404/06/31"
 PRIOR_BALANCE="1404/12/29"
@@ -173,7 +173,9 @@ def analyze_issuer(symbol,sheets,published):
             if r:
                 evidence.append({"cash_bridge_row":r})
                 norm=label(r["label"])
-                if re.fullmatch(r"(?:اثر|تاثیر|تأثیر)(?:تغییرات)?(?:تسعیر|نرخ)?(?:نرخ)?ارز(?:برموجودینقد)?",norm):
+                # Observed bank template omits the preposition "bar" in its FX label.
+                bank_alias = industry=="BANK" and norm==label("تاثیر تغییرات نرخ ارز موجودی نقد")
+                if bank_alias or re.fullmatch(r"(?:اثر|تاثیر|تأثیر)(?:تغییرات)?(?:تسعیر|نرخ)?(?:نرخ)?ارز(?:برموجودینقد)?",norm):
                     for col,date,role in ((2,PERIOD,"current"),(3,prior,"comparative")):
                         try:facts.setdefault("fx_cash_effect",{})[role]=amount(table,(row,r["label_code"],r["label"]),col,date,"MILLION_IRR",x)
                         except d.Stop as ex:warnings.append({"fact":"fx_cash_effect","role":role,"reason":str(ex)})
