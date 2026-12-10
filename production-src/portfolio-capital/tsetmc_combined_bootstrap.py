@@ -7,6 +7,7 @@ import time
 import tsetmc_bootstrap as b
 import tsetmc_collector as w
 import tsetmc_flow_queue as f
+import tsetmc_catalog_refresh as r
 
 def plan(price_used,flow_pending):
     w.require(type(price_used) is int and 0<=price_used<=w.MAX_REQUESTS,"COMBINED_PRICE_BUDGET")
@@ -20,8 +21,14 @@ def execute(root):
         try:
             w.require((root/"queue.db").is_file() and not (root/"queue.db").is_symlink(),"QUEUE_MISSING")
             with closing(w.connect(root/"queue.db")) as db:
-                w.gate(db);before=b.counts(db)
+                meta=w.gate(db);before=b.counts(db);seq=r.proof(root,db,meta)
             flow_before=f.ledger(root)
+            if r.due(meta,seq) and (before["pending"] or flow_before["pending"]):
+                with closing(w.connect(root/"queue.db")) as db:
+                    w.require(r.refresh(root,db,meta,seq)==1,"REFRESH_REQUEST_BUDGET")
+                (root/b.HOLD).unlink();b.fsync_dir(root)
+                print("COMBINED_CATALOG_REFRESH: PASS; REQUESTS=1; NO_PRICE_OR_FLOW_REQUESTS",flush=True)
+                return 0
             after=before
             if before["pending"]:
                 # Also covers back-to-back manual starts after flow capture.
