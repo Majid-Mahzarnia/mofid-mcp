@@ -1,0 +1,33 @@
+[Unit]
+Description=ATLAS bounded public Codal metadata collection
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/opt/portfolio-codal-collector/market-map.json
+
+[Service]
+Type=oneshot
+User=portfolio-codal
+Group=portfolio-codal
+UMask=0077
+StateDirectory=portfolio-codal-collector
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/portfolio-codal-collector/worker.py --map /opt/portfolio-codal-collector/market-map.json --state-dir /var/lib/portfolio-codal-collector --scheduled --budget 6
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+InaccessiblePaths=-/var/lib/portfolio-capital-engine -/var/lib/portfolio-control-center -/etc/portfolio -/opt/mofid-agent -/run/mofid-browser
+CPUQuota=50%
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=384M
+LimitFSIZE=128M
+TimeoutStartSec=210s
+Restart=no
