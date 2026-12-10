@@ -98,12 +98,14 @@ def inspect(result,rows,asof,calendar,record,now,parse_date):
                               "داده یا فیلتر اولیه نیازمند بررسی است.")}
 
 def summarize(results,asof):
-    paths=Counter();identities=Counter();items={}
+    paths=Counter();identities=Counter();items={};by_identity={};liquidity_counts=Counter()
     breadth=Counter()
     for isin,item in results.items():
         e=item["opportunity_intelligence"]
         path=e["path"];identity=e["identity"]
         paths[path]+=1;identities[identity]+=1
+        by_identity.setdefault(path,Counter())[identity]+=1
+        liquidity_counts[e['liquidity']['status']]+=1
         items.setdefault(path,[]).append({"isin":isin,"symbol":item["symbol"],"asset_group":item["asset_group"],
              "identity":identity,"positive_percent":item.get("historical_statistics",{}).get("all",{}).get("positive_percent"),
              "returns_percent":e["momentum"]["returns_percent"],"liquidity_status":e["liquidity"]["status"],
@@ -116,14 +118,14 @@ def summarize(results,asof):
             else:breadth["unavailable"]+=1
     # Inferred surviving universe breadth, not official market-wide breadth or regime.
     return {"status":"RESEARCH_ONLY","source_date":asof,"path_counts":dict(paths),"identity_counts":dict(identities),
-            "paths":items,"ranking_method":"NONE_DESCRIPTIVE_SCREENING","official_market_regime":"UNKNOWN",
+            "paths":items,"path_identity_counts":{k:dict(v) for k,v in by_identity.items()},"liquidity_counts":dict(liquidity_counts),"ranking_method":"NONE_DESCRIPTIVE_SCREENING","official_market_regime":"UNKNOWN",
             "observed_primary_equity_breadth_proxy":dict(breadth),"trade_actions_available":False}
 
 def transitions(current,previous):
-    if not isinstance(previous,dict) or previous.get("model_version")!="0.3.0-research" or previous.get("decision")!="NO_TRADE":
+    if not isinstance(previous,dict) or previous.get("model_version")!="0.3.0-research" or previous.get("decision")!="NO_TRADE" or previous.get("schema_version")!="capital.1":
         return {"status":"BASELINE_ONLY","changes":[],"previous_comparable":False}
     old=previous.get("symbols",{})
-    if not isinstance(old,dict):return {"status":"BASELINE_ONLY","changes":[],"previous_comparable":False}
+    if not isinstance(old,dict) or not old or any(not isinstance(x,dict) or not isinstance(x.get("opportunity_intelligence"),dict) for x in old.values()):return {"status":"BASELINE_ONLY","changes":[],"previous_comparable":False}
     changes=[]
     for isin,item in current.items():
         before=old.get(isin,{}).get("opportunity_intelligence",{}).get("path")
