@@ -1,0 +1,26 @@
+[Unit]
+Description=Invalidate only ATLAS final decision publication
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 -B /opt/portfolio-final-pipeline/production-src/portfolio-capital/pipeline_publish.py --invalidate
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+ProtectHome=yes
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/portfolio-capital-public
+MemoryMax=128M
+LimitFSIZE=1M
+TimeoutStartSec=30s

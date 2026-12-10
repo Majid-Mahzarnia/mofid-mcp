@@ -1,0 +1,30 @@
+[Unit]
+Description=ATLAS isolated consistent market research generation
+OnFailure=portfolio-final-invalidate.service
+[Service]
+Type=oneshot
+User=mofid-agent
+Group=mofid-agent
+StateDirectory=portfolio-final-market
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/portfolio-final-pipeline/production-src/portfolio-capital/pipeline_market.py
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+ProtectHome=read-only
+CapabilityBoundingSet=
+InaccessiblePaths=/var/lib/portfolio-codal-collector /var/lib/portfolio-control-center /etc/portfolio /run/mofid-browser /var/lib/portfolio-capital-public
+MemoryMax=1536M
+LimitFSIZE=1100M
+TimeoutStartSec=25min

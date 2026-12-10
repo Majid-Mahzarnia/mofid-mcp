@@ -1,0 +1,34 @@
+[Unit]
+Description=ATLAS final decision sanitized publication
+Requires=portfolio-final-market.service
+After=portfolio-final-market.service
+OnFailure=portfolio-final-invalidate.service
+[Service]
+Type=oneshot
+User=root
+Group=root
+StateDirectory=portfolio-final-publisher
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/portfolio-final-pipeline/production-src/portfolio-capital/pipeline_publish.py
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+ProtectHome=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+ReadWritePaths=/var/lib/portfolio-capital-public
+ReadOnlyPaths=/var/lib/portfolio-final-market /var/lib/portfolio-capital-audit
+InaccessiblePaths=/var/lib/portfolio-codal-collector /var/lib/portfolio-control-center /etc/portfolio /run/mofid-browser /opt/mofid-agent
+MemoryMax=1536M
+LimitFSIZE=128M
+TimeoutStartSec=5min

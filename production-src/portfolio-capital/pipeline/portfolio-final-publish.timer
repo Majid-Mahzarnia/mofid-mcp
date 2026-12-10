@@ -1,0 +1,9 @@
+[Unit]
+Description=ATLAS independent integrated research every six hours
+[Timer]
+OnBootSec=20min
+OnUnitInactiveSec=6h
+AccuracySec=1min
+Unit=portfolio-final-publish.service
+[Install]
+WantedBy=timers.target
