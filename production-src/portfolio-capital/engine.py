@@ -34,6 +34,15 @@ _spec = importlib.util.spec_from_file_location("atlas_legacy_research", ROOT.par
 legacy = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(legacy)  # existing date and indicator conventions; read-only
 
+def local_module(name):
+    spec=importlib.util.spec_from_file_location("atlas_capital_"+name,ROOT/(name+".py"))
+    module=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+validation=local_module("validation")
+policy=local_module("policy")
+
 WINDOWS = (240, 90, 60, 30, 20, 10, 5)
 HORIZONS = (5, 10, 15, 20, 22)
 COSTS = {"BASE_COST": (0.005, 0.010, 0.002),
@@ -208,13 +217,14 @@ def wilson(k,n):
     rad=z*math.sqrt(p*(1-p)/n+z*z/(4*n*n))/den
     return [rounded(max(0,mid-rad)*100),rounded(min(1,mid+rad)*100)]
 
-def summarize_proxy(samples):
+def summarize_proxy(samples,loss_limit_percent=1.0):
     n=len(samples); resolved=[s for s in samples if s["status"]=="ADJUSTED_PRICE_PROXY"]
     xs=[s["net_return_percent"] for s in resolved]; missing=n-len(xs)
     # No model probability is promoted from these frequencies. Unknown
     # outcomes stay in the denominator of partial-identification bounds.
     event_counts={}
-    for key,fn in EVENTS.items():
+    events={**EVENTS,"loss_above_policy_limit":lambda x:x < -loss_limit_percent}
+    for key,fn in events.items():
         k=sum(fn(x) for x in xs)
         event_counts[key]={"observed_count":k,
             "observed_frequency_percent":rounded(100*k/n) if n>=MIN_SAMPLE and not missing else None,
@@ -222,7 +232,14 @@ def summarize_proxy(samples):
             "nominal_wilson_95_percent":wilson(k,n) if n>=MIN_SAMPLE and not missing else None}
     target_hits=[s["first_touch_session"] for s in resolved if s["target10_touch"]]
     tail=sorted(xs)[:max(1,math.ceil(.05*len(xs)))] if xs else []
+    pos=[x for x in xs if x>0];neg=[x for x in xs if x<0]
     return {"status":"EXPLORATORY_PROXY" if n>=MIN_SAMPLE and not missing else "INSUFFICIENT_EVIDENCE",
+            "policy_loss_limit_percent":loss_limit_percent,
+            "profitable_proxy_count":len(pos),"losing_proxy_count":len(neg),
+            "break_even_proxy_count":len(xs)-len(pos)-len(neg),
+            "average_win_proxy_percent":rounded(mean(pos)),"average_loss_proxy_percent":rounded(mean(neg)),
+            "proxy_profit_factor":rounded(sum(pos)/-sum(neg)) if neg else None,
+            "maximum_consecutive_proxy_losses":streak(xs,-1) if not missing else None,
             "sample_size":n,"resolved":len(xs),"unresolved":missing,"events":event_counts,
             "target10_intrabar_touch_count":len(target_hits),
             "target10_exit_above_count":sum(x>10 for x in xs),
@@ -295,7 +312,7 @@ def load_market(path):
         db.rollback()
     return universe,rows,counts,inventory
 
-def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot):
+def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot,policy_config,quality):
     result={"isin":isin,"symbol":symbol,"asset_group":group,"stored_candles":len(rows),
             "decision":"INSUFFICIENT_DATA","validation_status":"RESEARCH_ONLY",
             "forecast_status":"UNKNOWN","future_probabilities":{str(h):{k:None for k in EVENTS} for h in HORIZONS},
@@ -316,6 +333,7 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot):
                   zero_volume_bars=len(valid)-len(active),historical_statistics=stats)
     cal=stats["calendar_3_months"]
     passed=cal["status"]=="VALID" and cal["history_covers_start"] and cal["positive_percent"]>=55
+    result["capital_protection"]=policy.gate(policy_config,quality,passed)
     result["calendar_filter"]={"passed":passed,"threshold_percent":55,
           "status":"PASS" if passed else "FAIL_OR_INSUFFICIENT",
           "not_future_profit_probability":True}
@@ -336,14 +354,16 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot):
         # Calculate features once per distinct signal index across horizons/costs.
         result["historical_proxy"]={}
         result["scenario_matching"]={}
+        result["temporal_proxy_validation"]={}
         feature_cache={}
         for h in HORIZONS:
             result["historical_proxy"][str(h)]={}
             for name,cost in COSTS.items():
                 samples=historical_proxy(valid,h,cost,feature_cache)
-                result["historical_proxy"][str(h)][name]=summarize_proxy(samples)
+                result["historical_proxy"][str(h)][name]=summarize_proxy(samples,policy_config["loss_limit_percent"])
                 if h in (20,22) and name=="HIGH_COST":
                     result["scenario_matching"][str(h)]=similar_scenarios(samples,current)
+                    result["temporal_proxy_validation"][str(h)]=validation.evaluate(samples)
         result["mathematical_targets"]={"basis":"LAST_ADJUSTED_CLOSE_NOT_EXECUTABLE",
           "assumed_entry":valid[-1][4],"cost_scenario":"HIGH_COST",
           "break_even":rounded(target_math(valid[-1][4],COSTS["HIGH_COST"],0)),
@@ -353,7 +373,8 @@ def analyze_symbol(isin,symbol,group,rows,asof,today,snapshot):
     result["reasons"]=reasons
     return result
 
-def analyze(db_path,snapshot_path,now):
+def analyze(db_path,snapshot_path,now,policy_config=None):
+    if policy_config is None:policy_config=policy.load_policy()
     today=now.astimezone(TEHRAN).date()
     snap,quality=snapshot_info(snapshot_path,now)
     universe,rows,counts,inventory=load_market(db_path)
@@ -379,11 +400,29 @@ def analyze(db_path,snapshot_path,now):
     for isin,symbol,group in universe:
         if not isinstance(isin,str) or not ISIN.fullmatch(isin):
             raise ValueError("INVALID_UNIVERSE_IDENTITY")
-        results[isin]=analyze_symbol(isin,symbol,group,groups.get(isin,[]),asof,today,snap)
+        results[isin]=analyze_symbol(isin,symbol,group,groups.get(isin,[]),asof,today,snap,policy_config,quality)
     fingerprint=digest.hexdigest()
     decisions=Counter(x["decision"] for x in results.values())
     filter_pass=sum(x.get("calendar_filter",{}).get("passed") is True for x in results.values())
+    validation_counts={}
+    for h in ("20","22"):
+        folds=[x.get("temporal_proxy_validation",{}).get(h,{}).get("frozen_final_segment") for x in results.values()]
+        folds=[x for x in folds if x is not None]
+        validation_counts[h]={"symbols_with_temporal_split":len(folds),
+          "symbols_with_sufficient_retrospective_proxy_evidence":sum(x["status"]=="RETROSPECTIVE_PROXY_ONLY" for x in folds),
+          "scheduled_final_samples":sum(x["scheduled_tests"] for x in folds),
+          "evaluated_final_samples":sum(x["evaluated"] for x in folds),
+          "unresolved_final_samples":sum(x["unresolved"] for x in folds),
+          "unknown_training_final_samples":sum(x["unknown_training"] for x in folds)}
+    config_hash=hashlib.sha256(json.dumps({"policy":policy_config,"costs":COSTS},sort_keys=True,allow_nan=False).encode()).hexdigest()
+    code_hash=hashlib.sha256(b"".join((ROOT/n).read_bytes() for n in ("engine.py","policy.py","validation.py"))).hexdigest()
     return {"schema_version":SCHEMA_VERSION,"model_version":VERSION,"generated_at":now.isoformat(),
+       "configuration_fingerprint":config_hash,"model_source_sha256":code_hash,
+       "capital_protection":policy.gate(policy_config,quality,filter_pass>0),
+       "temporal_proxy_validation_summary":validation_counts,
+       "rankings":{name:{"status":"UNAVAILABLE_NO_VALIDATED_FORECAST","items":[]} for name in
+          ("capital_safety","monthly_profit_probability","net_return","risk_adjusted_return","profit_above_10",
+           "entry_quality","portfolio_replacement","final_decision")},
        "source_timestamp":asof.isoformat(),"source_fingerprint":fingerprint,"snapshot_quality":quality,
        "data_quality":{"universe":len(universe),"adjusted_rows_in_universe":len(rows),"rows_by_adjustment":counts,"source_table_record_counts":inventory,
           "symbols_with_completed_history":sum(x.get("valid_completed_bars",0)>1 for x in results.values()),
@@ -421,6 +460,7 @@ def main():
     parser.add_argument("--db",type=Path,default=Path("/home/mofid-agent/database/market.db"))
     parser.add_argument("--snapshot",type=Path,default=Path("/var/lib/portfolio-status/latest.json"))
     parser.add_argument("--output",type=Path,required=True)
+    parser.add_argument("--policy",type=Path,default=None)
     args=parser.parse_args()
     # Only permit a new independent output name. Explicitly forbid replacement
     # of either input or the existing ATLAS report/database.
@@ -429,7 +469,7 @@ def main():
         parser.error("Use an independent capital-latest.json output")
     start=time.monotonic();now=utc_now()
     try:
-        report=analyze(args.db,args.snapshot,now)
+        report=analyze(args.db,args.snapshot,now,policy.load_policy(args.policy))
         report["duration_seconds"]=rounded(time.monotonic()-start)
         atomic_write(target,report)
         print(json.dumps({k:v for k,v in report.items() if k!="symbols"},ensure_ascii=False,allow_nan=False))
