@@ -22,7 +22,7 @@ function capTop(root,d){
  button(p,t('همه فرصت‌های پژوهشی','All research opportunities'),()=>navigate('capital_emerging'));
 }
 let capitalBusy=false;
-async function pollCapital(){let slot=document.querySelector('[data-capital-top]');if(!slot||capitalBusy)return;capitalBusy=true;try{let d=await api('capital-dashboard');if(slot.isConnected)capTop(slot,d)}catch(e){if(slot.isConnected)capTop(slot,{status:'UNAVAILABLE'})}finally{capitalBusy=false}}
+async function pollCapital(){let slot=document.querySelector('[data-capital-top]');if(!slot||capitalBusy)return;capitalBusy=true;try{let d=await api('capital-dashboard?compact=1');if(slot.isConnected)capTop(slot,d)}catch(e){if(slot.isConnected)capTop(slot,{status:'UNAVAILABLE'})}finally{capitalBusy=false}}
 function capExplore(root,d,path){
  const section=panel(root,capLabel(capitalPathLabels,path),t('تمام نمادهای این مسیر؛ بدون مجوز خرید','All instruments in this path; no purchase authorization')).c;
  const controls=add(section,'div',undefined,'chart-toolbar');
@@ -71,6 +71,7 @@ function capPage(root,d,v){
   for(let [k,n] of Object.entries(d.paths))coverage(p.c,capLabel(capitalPathLabels,k),n,d.universe);
   let z=panel(g,t('کنترل‌های حفاظت سرمایه','Capital protection gates'),t('هیچ مجوز معاملاتی وجود ندارد','No trade approval'),6);
   for(let s of [t('عدم تأیید اجرای سفارش','Executable fills unverified'),t('عدم کالیبراسیون احتمال','Probabilities uncalibrated'),t('Holdout مستقل تأیید نشده','Independent holdout unverified'),t('ریسک زیان سرمایه نامعلوم','Capital loss risk unknown')])add(z.c,'p',s);
+  add(z.c,'p',t('تغییر مسیر فرصت‌ها در آخرین مقایسه: ','Opportunity path changes in last comparison: ')+fmt(d.lifecycle?.change_count)+' · '+fmt(d.lifecycle?.status),'muted');
   let risk=panel(g,t('بازده در برابر افت تاریخی','Historical return versus drawdown'),t('مقایسه توصیفی سهام اصلی احتمالی، نه رتبه ایمنی','Inferred primary equities; not a capital safety ranking'),12);
   capRiskPlot(risk.c,d.rows);
   capExplore(root,d,'DATA_REVIEW');return;
