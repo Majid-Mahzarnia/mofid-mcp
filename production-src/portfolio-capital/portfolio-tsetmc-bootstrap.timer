@@ -1,0 +1,11 @@
+[Unit]
+Description=ATLAS TSETMC initial candidate collection timer
+
+[Timer]
+OnActiveSec=90s
+OnUnitInactiveSec=90s
+AccuracySec=1s
+Unit=portfolio-tsetmc-bootstrap.service
+
+[Install]
+WantedBy=timers.target

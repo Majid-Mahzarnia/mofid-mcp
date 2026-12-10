@@ -1,0 +1,32 @@
+[Unit]
+Description=ATLAS TSETMC initial candidate collection (bounded, crash-latched)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/portfolio-capital-audit/tsetmc-collector-v1/state/bootstrap-enabled.json
+ConditionPathExists=!/var/lib/portfolio-capital-audit/tsetmc-collector-v1/state/bootstrap-hold.json
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 -B /var/lib/portfolio-capital-audit/tsetmc-collector-v1/code/tsetmc_bootstrap.py
+Restart=no
+TimeoutStartSec=210s
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/portfolio-capital-audit/tsetmc-collector-v1/state
+InaccessiblePaths=-/etc/portfolio -/var/lib/portfolio-control-center -/var/lib/portfolio-codal-collector -/var/lib/portfolio-capital-engine -/var/lib/portfolio-final-market -/var/lib/portfolio-final-publisher -/var/lib/portfolio-capital-public -/opt/mofid-agent -/run/mofid-browser -/var/lib/portfolio-capital-audit/tsetmc-daily-pilot-Q6ulzg -/var/lib/portfolio-capital-audit/tsetmc-catalog-pilot-l4tutA -/var/lib/portfolio-capital-audit/tsetmc-catalog-replay-hMHGpn
+MemoryMax=192M
+CPUQuota=50%
+Nice=15
+IOSchedulingClass=idle
+LimitFSIZE=128M
