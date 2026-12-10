@@ -57,12 +57,24 @@ function capRiskPlot(p,rows){
  let legend=add(p,'div',undefined,'actions');tag(legend,t('باسابقه','Established'),'teal');tag(legend,t('نوظهور','Emerging'),'amber');
  add(p,'p',fmt(points.length)+' '+t('نماد؛ افت تاریخی با ریسک زیان آتی یکسان نیست. برای جزئیات روی نقطه کلیک کنید.','symbols; historical drawdown is not future loss risk. Select a point to inspect.'),'muted');
 }
+function capFinalDecision(root,d){
+ let z=panel(root,t('نتیجه یکپارچه حفاظت سرمایه','Integrated capital decision'),t('گزارش پژوهشی ذخیره‌شده؛ نه داده زنده','Saved research evidence, not live data'),12).c;
+ let f=d.final_decision;
+ if(!f||f.status!=='RESEARCH_ONLY'){empty(z,t('گزارش یکپارچه در دسترس نیست یا قدیمی است','Integrated evidence unavailable or stale'));return}
+ tag(z,'NO_TRADE','amber');
+ add(z,'p',t('تاریخ بازار: ','Market date: ')+f.market_asof+' · '+f.generated_at,'muted');
+ add(z,'p',t('نمادهای بررسی شده: ','Screened symbols: ')+fmt(f.universe)+' · '+t('تأیید شده: ','Validated: ')+fmt(f.validated_candidates));
+ for(let k of f.blocking_reasons)add(z,'p',k);
+ table(z,Object.entries(f.replay).map(([h,v])=>({h,...v.final.HIGH_COST})),[[t('افق','Horizon'),r=>r.h],[t('نمونه کامل','Resolved'),r=>r.resolved],[t('ناقص','Unresolved'),r=>r.unresolved],[t('زیان بیش از ۱٪','Loss above 1%'),r=>r.loss_gt_1],[t('سود بالای ۱۰٪','Gain above 10%'),r=>r.above_10]]);
+}
+
 function capPage(root,d,v){
  capNotice(root,d);button(root,t('به‌روزرسانی','Refresh'),()=>render());
  if(d.status!=='RESEARCH_ONLY'){empty(root,t('داده پژوهشی تازه موجود نیست','Fresh research data unavailable'));return}
  let g=add(root,'div',undefined,'atlas-grid');
  if(v==='capital_established'||v==='capital_emerging'){capExplore(root,d,v==='capital_established'?'ESTABLISHED_RESEARCH':'EMERGING_RESEARCH');return}
  if(v==='capital_safety'){
+  capFinalDecision(g,d);
   kpi(g,t('نمادهای بررسی شده','Screened symbols'),d.universe,d.source_date,'universe');
   kpi(g,t('خرید تأیید شده','Validated purchases'),0,'NO_TRADE','quality');
   kpi(g,t('احتمال سود ماهانه','Monthly profit probability'),'UNKNOWN',t('کالیبره نشده','Not calibrated'),'research');
