@@ -9,8 +9,29 @@ function capNotice(p,d){
 }
 function capColumns(){return [[t('نماد','Symbol'),symbolLink],[t('۵ مشاهده','5 observed returns'),r=>r.return_5,'pct'],[t('۲۰ مشاهده','20 observed returns'),r=>r.return_20,'pct'],[t('روزهای مثبت ۳ ماه','3m positive days'),r=>r.positive_3m,'pct'],[t('تعداد کندل','Observed bars'),r=>r.observed_bars,'num'],[t('افت تاریخی','Historical drawdown'),r=>r.drawdown_percent,'pct'],[t('ارزش معاملات ریال','Trade value IRR'),r=>r.trade_value_irr,'num']]}
 function capTable(p,rows){table(p,rows,capColumns())}
+function capTsetmcProgress(root,d){
+ let p=panel(root,t('پیشرفت جمع‌آوری TSETMC','TSETMC collection progress'),t('آمار پژوهشی؛ مجوز معامله نیست','Research collection counts; not trade approval'),12).c;
+ p.dataset.tsetmcProgress='1';
+ let x=d?.tsetmc_progress;
+ let labels={PENDING:['در انتظار چرخه بعدی','Pending next cycle'],RUNNING_OR_INTERRUPTED:['در حال اجرا یا وقفه نیازمند بررسی','Running or interrupted'],BLOCKED_REVIEW:['توقف نیازمند بررسی','Blocked for review'],CATALOG_STALE:['نگاشت منقضی','Catalog stale'],HOLD_REVIEW_REQUIRED:['توقف ایمنی نیازمند بررسی','Safety hold review'],FLOW_LEDGER_REVIEW:['جریان پول نیازمند بررسی','Flow ledger review'],INITIAL_QUEUE_EXHAUSTED:['صف اولیه پایان یافته','Initial queue exhausted'],STATE_REVIEW:['وضعیت نیازمند بررسی','State review'],TRANSITION_REVIEW:['وضعیت گذار','Transition review'],CATALOG_PROOF_REVIEW:['شواهد نگاشت نیازمند بررسی','Catalog proof review']};
+ if(!x||!x.price||!x.expires_at||Date.parse(x.expires_at)<Date.now()){empty(p,t('گزارش تازه و سازگار موجود نیست','Fresh consistent snapshot unavailable'));return}
+ tag(p,'NO_TRADE','amber');
+ add(p,'p',labels[x.status]?t(...labels[x.status]):t('نیازمند بررسی','Review required'));
+ add(p,'p',t('زمان گزارش: ','Snapshot: ')+x.generated_at,'muted');
+ coverage(p,t('قیمت: تعیین تکلیف شده (شامل قرنطینه)','Price processed (includes quarantine)'),x.price.completed+x.price.quarantined,x.mapped);
+ add(p,'p',t('قیمت دریافت شده / قرنطینه / در انتظار / مسدود: ','Price captured / quarantined / pending / blocked: ')+[x.price.completed,x.price.quarantined,x.price.pending,x.price.blocked].map(fmt).join(' / '));
+ add(p,'p',t('رکورد روزانه / درخواست موفق / بدون نگاشت: ','Daily records / captured requests / unmapped: ')+[x.price.candidate_days,x.price.requests_captured,x.missing_mapping].map(fmt).join(' / '));
+ if(x.flow){
+  coverage(p,t('جریان پول: تطبیق کامل','Flow: complete aggregate match'),x.flow.completed,x.price.completed);
+  add(p,'p',t('جلسات تطبیق / نماد نیازمند بررسی / در انتظار: ','Matched sessions / review / pending: ')+[x.flow.matched_days,x.flow.review,x.flow.pending].map(fmt).join(' / '));
+ }else add(p,'p',t('آمار جریان پول فعلاً در دسترس نیست؛ صفر تلقی نمی‌شود.','Flow counts currently unavailable; not zero.'),'muted');
+ add(p,'p',t('اعتبار نگاشت: ','Catalog: ')+(x.catalog.fresh?t('تازه','Fresh'):t('منقضی','Stale'))+' · '+x.catalog.captured_at,'muted');
+ add(p,'p',t('مبنای قیمت خام و نهایی بودن جریان پول هنوز تأیید نشده است.','Raw price basis and flow finality remain unverified.'),'muted');
+}
+
 function capTop(root,d){
  root.replaceChildren();
+ capTsetmcProgress(root,d);
  let p=panel(root,t('برجسته‌ترین مشاهدات پژوهشی بازار','Leading research observations'),t('مرتب‌سازی بازده مثبت ۵ مشاهده اخیر؛ نه رتبه خرید','Positive 5-observation historical return; not a buy ranking')).c;
  capNotice(p,d);
  if(d.status!=='RESEARCH_ONLY'){empty(p,t('گزارش تازه پژوهش موجود نیست','Fresh research report unavailable')+' · '+d.status);return}
@@ -70,6 +91,7 @@ function capFinalDecision(root,d){
 
 function capPage(root,d,v){
  capNotice(root,d);button(root,t('به‌روزرسانی','Refresh'),()=>render());
+ if(v==='capital_safety')capTsetmcProgress(root,d);
  if(d.status!=='RESEARCH_ONLY'){empty(root,t('داده پژوهشی تازه موجود نیست','Fresh research data unavailable'));return}
  let g=add(root,'div',undefined,'atlas-grid');
  if(v==='capital_established'||v==='capital_emerging'){capExplore(root,d,v==='capital_established'?'ESTABLISHED_RESEARCH':'EMERGING_RESEARCH');return}

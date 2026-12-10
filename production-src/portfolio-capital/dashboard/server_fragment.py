@@ -68,9 +68,76 @@ def read_final_decision(path=None,now=None,required_uid=0):
         return final_decision_view(d,now or dt.datetime.now(dt.timezone.utc))
     except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):return unavailable
 
+def tsetmc_progress_view(d,now):
+    import datetime as dt,math
+    schema="capital.tsetmc.progress.1"
+    def check(ok):
+        if not ok:raise ValueError("INVALID_TSETMC_PROGRESS")
+    def count(v,limit):
+        check(type(v) is int and 0<=v<=limit);return v
+    def ts(v):
+        x=dt.datetime.fromisoformat(v);check(x.tzinfo is not None);return x
+    safe={"schema_version":schema,"status":"UNAVAILABLE","decision":"NO_TRADE","ranking_eligible":False,
+        "raw_basis_verified":False,"flow_finality_verified":False,"trade_actions_available":False}
+    check(d["schema_version"]==schema and d["decision"]=="NO_TRADE" and all(d[k] is False for k in ("ranking_eligible","raw_basis_verified","flow_finality_verified","trade_actions_available")))
+    generated=ts(d["generated_at"]);expires=ts(d["expires_at"])
+    check(generated<=now and expires-generated==dt.timedelta(seconds=180))
+    if now>expires:return {**safe,"status":"STALE"}
+    status=d["status"]
+    check(status in ("UNAVAILABLE","SNAPSHOT_TRANSITION","BLOCKED_REVIEW","CATALOG_STALE","RUNNING_OR_INTERRUPTED","HOLD_REVIEW_REQUIRED","TRANSITION_REVIEW","FLOW_LEDGER_REVIEW","INITIAL_QUEUE_EXHAUSTED","STATE_REVIEW","PENDING","CATALOG_PROOF_REVIEW"))
+    out={**safe,"status":status,"generated_at":generated.isoformat(),"expires_at":expires.isoformat()}
+    if status in ("UNAVAILABLE","SNAPSHOT_TRANSITION"):return out
+    check(count(d["universe"],609)==609 and count(d["mapped"],600)==600 and count(d["missing_mapping"],9)==9)
+    p=d["price"]
+    price={k:count(p[k],600) for k in ("completed","quarantined","pending","running","blocked")}
+    check(sum(price.values())==600 and price["running"]<=1)
+    price["candidate_days"]=count(p["candidate_days"],600*190)
+    check(price["candidate_days"]<=price["completed"]*190)
+    for k in ("requests_total","requests_captured","requests_in_flight"):price[k]=count(p[k],3000)
+    check(price["requests_captured"]+price["requests_in_flight"]<=price["requests_total"] and price["requests_in_flight"]<=1)
+    pct=round(100*(price["completed"]+price["quarantined"])/600,4)
+    check(type(p["processed_percent"]) in (int,float) and math.isfinite(p["processed_percent"]) and abs(p["processed_percent"]-pct)<=0.00005)
+    price["processed_percent"]=pct
+    flow=None
+    if d["flow"] is not None:
+        f=d["flow"];flow={k:count(f[k],600) for k in ("completed","review","pending")}
+        check(sum(flow.values())==price["completed"] and flow["completed"]>=3)
+        flow["matched_days"]=count(f["matched_days"],600*190)
+        check(flow["matched_days"]<=(flow["completed"]+flow["review"])*190)
+        flow["network_requests"]=count(f["network_requests"],1200)
+        check(flow["network_requests"]==2*(flow["completed"]+flow["review"]-3))
+        flow["archive_bytes"]=count(f["archive_bytes"],6*1024**3)
+    c=d["catalog"];captured=ts(c["captured_at"]);age=(generated-captured).total_seconds()
+    check(age>=0 and count(c["age_seconds"],10**10)==int(age) and type(c["fresh"]) is bool and c["fresh"]==(age<=172800))
+    seq=c["refresh_sequence_verified"]
+    if seq is not None:count(seq,8)
+    hold=d["hold"];check(hold in ("NONE","RUN_OR_INTERRUPTION","EXHAUSTED","REVIEW"))
+    return {**out,"universe":609,"mapped":600,"missing_mapping":9,"price":price,"flow":flow,
+        "catalog":{"captured_at":captured.isoformat(),"age_seconds":int(age),"refresh_sequence_verified":seq,"fresh":c["fresh"]},"hold":hold}
+
+def read_tsetmc_progress(path=None,now=None,required_uid=0):
+    import datetime as dt,json,os,stat
+    from pathlib import Path
+    path=Path(path) if path is not None else Path("/var/lib/portfolio-tsetmc-public/latest.json")
+    unavailable={"schema_version":"capital.tsetmc.progress.1","status":"UNAVAILABLE","decision":"NO_TRADE",
+        "ranking_eligible":False,"raw_basis_verified":False,"flow_finality_verified":False,"trade_actions_available":False}
+    try:
+        s=path.parent.lstat()
+        if not stat.S_ISDIR(s.st_mode) or s.st_uid!=required_uid or s.st_mode&0o022:return unavailable
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as f:
+            s=os.fstat(f.fileno())
+            if not stat.S_ISREG(s.st_mode) or s.st_uid!=required_uid or s.st_mode&0o022 or not 0<s.st_size<=16384:return unavailable
+            raw=f.read(16385)
+        if len(raw)>16384:return unavailable
+        return tsetmc_progress_view(json.loads(raw),now or dt.datetime.now(dt.timezone.utc))
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):return unavailable
+
 def capital_dashboard():
  import datetime,stat
  unavailable={'schema_version':'capital.dashboard.1','status':'UNAVAILABLE','decision':'NO_TRADE','forecast_status':'UNKNOWN','trade_actions_available':False}
+ progress=read_tsetmc_progress()
+ unavailable['tsetmc_progress']=progress
  path=Path(os.environ.get('CC_CAPITAL_TEST_SUMMARY','/var/lib/portfolio-capital-public/latest.json')) if TEST else Path('/var/lib/portfolio-capital-public/latest.json')
  try:
   fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
@@ -86,5 +153,6 @@ def capital_dashboard():
   if not 0<=age<=3600:return {**unavailable,'status':'STALE'}
   if not isinstance(d.get('rows'),list) or not 1<=len(d['rows'])<=10000:return unavailable
   d['final_decision']=read_final_decision()
+  d['tsetmc_progress']=progress
   return d
  except (OSError,ValueError,TypeError,KeyError,AttributeError):return unavailable
