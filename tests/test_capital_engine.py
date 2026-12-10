@@ -144,6 +144,26 @@ class CapitalTests(unittest.TestCase):
         samples[0]["exit_date"]=samples[1]["signal_date"]
         with self.assertRaises(ValueError):v.evaluate(samples)
 
+    def test_private_portfolio_review_no_automatic_exit_or_leak(self):
+        module=load(ROOT/"production-src/portfolio-capital/portfolio_review.py","private_review")
+        report={"status":"OK","provider":"MOFID","mode":"REAL_CACHED_REPORT","currency":"IRR",
+                "generated_at":dt.datetime.now(dt.timezone.utc).isoformat(),
+                "portfolio":[{"symbol":"كيان","quantity":100,"market_price":1000,
+                              "average_price":900,"break_even_price":920,"unrealized_profit":8000}]}
+        research={"source_timestamp":"2025-12-31","symbols":{"DEMO00000001":{"symbol":"کیان","calendar_filter":{"passed":True}}}}
+        result=module.review(report,research)
+        self.assertEqual(result["status"],"RESEARCH_ONLY")
+        self.assertEqual(result["holdings"][0]["match_status"],"EXACT_NORMALIZED_SYMBOL")
+        self.assertEqual(result["holdings"][0]["action"],"WAIT_FOR_CONFIRMATION")
+        self.assertIsNone(result["holdings"][0]["probability_profit_above_10"])
+        self.assertEqual(result["replacement_candidates"],[])
+        self.assertEqual(result["orders"],[])
+        research["symbols"]["DEMO00000002"]={"symbol":"کیان"}
+        self.assertEqual(module.review(report,research)["holdings"][0]["match_status"],"AMBIGUOUS_OR_UNAVAILABLE")
+        report["generated_at"]="2020-01-01T00:00:00+00:00"
+        self.assertEqual(module.review(report,research)["status"],"STALE_PORTFOLIO")
+        self.assertEqual(module.review(report,research)["holdings"],[])
+
     def test_old_ranking_identical_full_output(self):
         path=ROOT/"production-src/portfolio-status/statistical_ranking.py"
         before=Path(os.environ.get("LEGACY_RANKING_BASELINE",str(path)))
