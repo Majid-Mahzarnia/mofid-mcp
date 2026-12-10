@@ -1,0 +1,3 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Service]
+SupplementaryGroups=mofid-browser

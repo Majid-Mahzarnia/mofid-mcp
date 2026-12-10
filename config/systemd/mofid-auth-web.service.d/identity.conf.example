@@ -1,0 +1,7 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Service]
+User=mofid-auth-web
+Group=mofid-auth-web
+WorkingDirectory=/opt/mofid-auth-web
+ExecStart=
+ExecStart=/usr/bin/python3 -u /opt/mofid-auth-web/auth_web.py

@@ -1,3 +1,4 @@
+import os
 from audit_logger import audited
 from mcp.server.fastmcp import FastMCP
 from datetime import datetime, timezone
@@ -17,31 +18,16 @@ def test_connection() -> dict:
     return {
         "status": "OK",
         "server": "agent",
-        "version": "1.0.0",
+        "version": "2.0.0-rc.1",
         "time": datetime.now(timezone.utc).isoformat()
     }
 
 @mcp.tool()
 @audited
 def get_portfolio() -> dict:
-    """Return demonstration portfolio data."""
-    return {
-        "mode": "TEST",
-        "wallex": {
-            "currency": "USDT",
-            "investment": 1000,
-            "current_value": 1030,
-            "profit": 30,
-            "profit_percent": 3
-        },
-        "mofid": {
-            "currency": "IRR",
-            "investment": 100000000,
-            "current_value": 98000000,
-            "profit": -2000000,
-            "profit_percent": -2
-        }
-    }
+    """Return real cached Mofid portfolio."""
+    return browser_request("mofid_report")
+
 
 
 import socket
@@ -153,7 +139,7 @@ def request_mofid_login() -> dict:
     Authentication success automatically queues portfolio refresh.
     """
     result = browser_request("start_auth")
-    result["authentication_url"] = "https://192.0.2.1/"
+    result["authentication_url"] = os.environ.get("PORTFOLIO_AUTH_URL")
     return result
 
 @mcp.tool()
@@ -167,7 +153,7 @@ def get_mofid_auth_status() -> dict:
     result = browser_request("auth_status")
 
     if result.get("status") == "OTP_REQUIRED":
-        result["authentication_url"] = "https://192.0.2.1/"
+        result["authentication_url"] = os.environ.get("PORTFOLIO_AUTH_URL")
 
     return result
 
@@ -205,6 +191,20 @@ def get_market_scan_status() -> dict:
     report age, pending request and processing stage.
     """
     return browser_request("market_status")
+
+
+
+# PORTFOLIO_STATUS_MCP_V131
+from status_tools import register_status_tools
+
+register_status_tools(mcp)
+
+from operational import register_operational_tools
+from status_tools import load_snapshot
+
+register_operational_tools(
+    mcp, browser_request, load_snapshot, audited
+)
 
 
 if __name__ == "__main__":

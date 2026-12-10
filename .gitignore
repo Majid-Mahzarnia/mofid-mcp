@@ -1,16 +1,24 @@
-
+# Private deployment files and generated data
 .env
 .env.*
 !.env.example
+*.env
+!*.env.example
 *.db
 *.db-wal
 *.db-shm
 *.sqlite
 *.sqlite3
+*.sqlite-wal
+*.sqlite-shm
 *.pem
 *.key
+*.crt
+*.p12
+*.pfx
 *.bak
 *.log
+*.zip
 *.tar.gz
 __pycache__/
 venv/
@@ -18,3 +26,6 @@ venv/
 cookies/
 sessions/
 browser-profile/
+credentials/
+reports/
+backups/

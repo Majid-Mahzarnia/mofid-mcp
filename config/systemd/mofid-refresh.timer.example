@@ -1,4 +1,4 @@
-# Unit fragment or drop-in
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
 [Unit]
 Description=Check Mofid Refresh Requests
 

@@ -1005,6 +1005,15 @@ with lock_path.open("a") as lock:
 
         log("BROWSER_LOCK_ACQUIRED")
 
+    # FINAL_V132: recheck authentication guard
+    from auth_guard import guard_status as current_auth_guard
+    guard = current_auth_guard()
+    if guard.get("blocked"):
+        reason = guard.get("reason")
+        if reason in ("HTTP_403", "HTTP_429"):
+            raise RuntimeError("STOP_HTTP_" + reason[-3:])
+        raise RuntimeError("AUTH_REQUIRED")
+
     OUTPUT.mkdir(mode=0o700)
 
     started = time.monotonic()
@@ -1021,6 +1030,64 @@ with lock_path.open("a") as lock:
 
     HISTORY_ONLY_LIMIT = 12
     history_only_attempts = 0
+    # INDEPENDENT_FINANCIAL_COLLECTION_V95A
+
+    independent_financial_limit = 4
+    independent_financial_attempts = 0
+    # FINANCIAL_FRESHNESS_V96
+    independent_financial_ids = set()
+    independent_financial_existing = set()
+    independent_financial_enabled = False
+
+    import sqlite3 as v95_sqlite
+    from pathlib import Path as V95Path
+
+    try:
+        v95_db_path = (
+            V95Path.home()
+            / "database"
+            / "market.db"
+        )
+
+        v95_conn = v95_sqlite.connect(
+            v95_db_path.as_uri() + "?mode=ro",
+            uri=True,
+            timeout=5
+        )
+
+        try:
+            v95_conn.execute("PRAGMA query_only=ON")
+
+            v96_epoch = time.time()
+
+            v96_rows = v95_conn.execute(
+                "SELECT isin, fetched_epoch "
+                "FROM financial_cache"
+            ).fetchall()
+
+            independent_financial_existing = {
+                r[0] for r in v96_rows
+            }
+
+            independent_financial_ids = {
+                r[0] for r in v96_rows
+                if isinstance(r[1], (int, float))
+                and 0 <= v96_epoch - r[1] < 86400
+            }
+
+            independent_financial_enabled = True
+
+        finally:
+            v95_conn.close()
+
+    except (v95_sqlite.Error, OSError, ValueError):
+        print(
+            "INDEPENDENT_FINANCIAL_DISABLED:",
+            "CACHE_READ_FAILED",
+            file=coverage_sys.stderr,
+            flush=True
+        )
+
 
     coverage_db = HOME / "database/market.db"
 
@@ -1223,6 +1290,98 @@ with lock_path.open("a") as lock:
                         file=coverage_sys.stderr,
                         flush=True
                     )
+
+                    if (
+                        independent_financial_enabled
+                        and isin in history_ready
+                        and isin not in independent_financial_ids
+                        and independent_financial_attempts
+                            < independent_financial_limit
+                    ):
+                        independent_financial_attempts += 1
+
+                        v96_operation = (
+                            "STALE_REFRESH"
+                            if isin in independent_financial_existing
+                            else "NEW_COLLECTION"
+                        )
+
+                        print(
+                            "V96_FINANCIAL_OPERATION:",
+                            isin,
+                            v96_operation,
+                            file=coverage_sys.stderr,
+                            flush=True
+                        )
+
+                        print(
+                            "INDEPENDENT_FINANCIAL_ATTEMPT:",
+                            isin,
+                            independent_financial_attempts,
+                            file=coverage_sys.stderr,
+                            flush=True
+                        )
+
+                        try:
+                            independent_stats = cached_financial(
+                                request_data,
+                                context,
+                                isin,
+                                RUN_ID
+                            )
+
+                            if (
+                                independent_stats.get("isSuccess")
+                                    is not True
+                                or independent_stats["data"].get(
+                                    "symbolIsin"
+                                ) != isin
+                            ):
+                                raise ValueError(
+                                    "INVALID_FINANCIAL_DATA"
+                                )
+
+                            independent_financial_ids.add(isin)
+
+                            print(
+                                "INDEPENDENT_FINANCIAL_SUCCESS:",
+                                isin,
+                                file=coverage_sys.stderr,
+                                flush=True
+                            )
+
+                        except RuntimeError as exc:
+
+                            if str(exc).startswith("STOP_HTTP_"):
+                                raise
+
+                            if str(exc) == "AUTH_REQUIRED":
+                                raise
+
+                            print(
+                                "INDEPENDENT_FINANCIAL_SKIP:",
+                                isin,
+                                "RUNTIME_ERROR",
+                                file=coverage_sys.stderr,
+                                flush=True
+                            )
+
+                        except (
+                            ValueError,
+                            KeyError,
+                            TypeError,
+                            ZeroDivisionError
+                        ) as exc:
+
+                            print(
+                                "INDEPENDENT_FINANCIAL_SKIP:",
+                                isin,
+                                type(exc).__name__,
+                                file=coverage_sys.stderr,
+                                flush=True
+                            )
+
+                    # Original trading gate remains unchanged.
 
                     if (
                         isin in history_ready
@@ -1442,7 +1601,11 @@ with lock_path.open("a") as lock:
 
                 except RuntimeError as exc:
 
-                    if str(exc).startswith("STOP_HTTP_"):
+                    # AUTH_GUARD_V10
+                    if (
+                        str(exc).startswith("STOP_HTTP_")
+                        or str(exc) == "AUTH_REQUIRED"
+                    ):
                         log(
                             "SCAN_ABORTED",
                             reason=str(exc)

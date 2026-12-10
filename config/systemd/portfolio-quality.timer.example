@@ -1,0 +1,12 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Unit]
+Description=Automatic Portfolio Quality Audit
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=15min
+AccuracySec=15s
+Unit=portfolio-quality.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,39 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+# PORTFOLIO_RESEARCH_V9
+
+[Unit]
+Description=Portfolio V9 Historical Research Engine
+After=local-fs.target
+ConditionPathExists=/home/mofid-agent/database/market.db
+
+[Service]
+Type=oneshot
+User=mofid-agent
+Group=mofid-agent
+WorkingDirectory=/opt/portfolio-research
+ExecStart=/usr/bin/python3 -u /opt/portfolio-research/engine.py
+TimeoutStartSec=600
+UMask=0027
+
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20
+IOWeight=20
+CPUQuota=50%
+MemoryMax=768M
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/lib/portfolio-research
+
+StandardOutput=journal
+StandardError=journal

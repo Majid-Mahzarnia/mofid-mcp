@@ -24,6 +24,9 @@ BATCH_SIZE = 68
 STANDARD_REFRESH_RESERVE = 24
 MISSING_RETRY_SECONDS = 1800
 
+# INDEPENDENT_FINANCIAL_COLLECTION_V95A
+NEW_HISTORY_RESERVE = 8
+
 MAX_PORTFOLIO_AGE_SECONDS = 86400
 
 GROUPS = {
@@ -226,6 +229,29 @@ def select_batch(rows, run_id):
             )
         }
 
+        # FINANCIAL_FRESHNESS_V96
+
+        v96_epoch = time.time()
+
+        v96_financial_rows = conn.execute(
+            "SELECT isin, fetched_epoch "
+            "FROM financial_cache"
+        ).fetchall()
+
+        financial_existing = {
+            r[0] for r in v96_financial_rows
+        }
+
+        financial_ids = {
+            r[0] for r in v96_financial_rows
+            if isinstance(r[1], (int, float))
+            and 0 <= v96_epoch - r[1] < 86400
+        }
+
+        financial_stale_ids = (
+            financial_existing - financial_ids
+        )
+
         selection_epoch = time.time()
 
         selected = []
@@ -333,6 +359,51 @@ def select_batch(rows, run_id):
 
         # STANDARD_ANALYSIS_PRIORITY_V4
 
+        # Give missing history a bounded share
+        # of the existing coverage budget.
+
+        history_reserved = 0
+
+        history_target = min(
+            NEW_HISTORY_RESERVE,
+            max(0, coverage_limit - len(selected))
+        )
+
+        while history_reserved < history_target:
+
+            progress = False
+
+            for unit in GROUPS:
+
+                queue = queues.get(unit, [])
+
+                candidate = next(
+                    (
+                        row for row in queue
+                        if history.get(
+                            row["symbolIsin"], 0
+                        ) < 60
+                        and row["symbolIsin"]
+                            not in selected_ids
+                    ),
+                    None
+                )
+
+                if candidate is None:
+                    continue
+
+                if add(candidate, "V95_NEW_HISTORY"):
+
+                    queue.remove(candidate)
+                    history_reserved += 1
+                    progress = True
+
+                if history_reserved >= history_target:
+                    break
+
+            if not progress:
+                break
+
         ready_missing = [
             row
             for queue in queues.values()
@@ -344,6 +415,8 @@ def select_batch(rows, run_id):
 
         ready_missing.sort(
             key=lambda row: (
+                0 if row["symbolIsin"]
+                    not in financial_ids else 1,
                 selected_before.get(
                     row["symbolIsin"], {}
                 ).get("last_selected_epoch", 0),
@@ -353,6 +426,35 @@ def select_batch(rows, run_id):
         )
 
         import sys
+
+        print(
+            "V95_HISTORY_RESERVED:",
+            history_reserved,
+            "FINANCIAL_MISSING:",
+            sum(
+                row["symbolIsin"]
+                    not in financial_ids
+                for row in ready_missing
+            ),
+            file=sys.stderr,
+            flush=True
+        )
+
+        print(
+            "V96_FINANCIAL_PRIORITY:",
+            "NEW",
+            sum(
+                row["symbolIsin"] not in financial_existing
+                for row in ready_missing
+            ),
+            "STALE",
+            sum(
+                row["symbolIsin"] in financial_stale_ids
+                for row in ready_missing
+            ),
+            file=sys.stderr,
+            flush=True
+        )
 
         ready_selected = 0
 
@@ -651,3 +753,4 @@ def status():
 if __name__ == "__main__":
 
     status()
+

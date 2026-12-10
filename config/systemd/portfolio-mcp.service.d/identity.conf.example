@@ -1,0 +1,5 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Service]
+User=portfolio-mcp
+Group=portfolio-mcp
+SupplementaryGroups=mofid-browser

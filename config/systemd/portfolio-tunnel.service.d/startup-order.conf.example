@@ -1,0 +1,12 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Unit]
+Wants=network-online.target
+Requires=portfolio-mcp.service
+After=network-online.target portfolio-mcp.service
+PartOf=portfolio-mcp.service
+
+[Service]
+ExecStartPre=/usr/local/sbin/portfolio-mcp-wait-ready
+TimeoutStartSec=360
+Restart=always
+RestartSec=10

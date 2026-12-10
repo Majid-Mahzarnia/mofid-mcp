@@ -1,0 +1,11 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Unit]
+Description=Portfolio Daily Backup Timer
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+Persistent=true
+Unit=portfolio-backup.service
+
+[Install]
+WantedBy=timers.target

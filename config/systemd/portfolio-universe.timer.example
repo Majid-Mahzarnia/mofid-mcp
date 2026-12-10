@@ -1,0 +1,12 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Unit]
+Description=Automatic Portfolio Universe Normalization
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=15min
+AccuracySec=15s
+Unit=portfolio-universe.service
+
+[Install]
+WantedBy=timers.target

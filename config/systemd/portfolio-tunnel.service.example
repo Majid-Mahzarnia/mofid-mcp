@@ -1,4 +1,4 @@
-# Unit fragment or drop-in
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
 [Unit]
 Description=OpenAI Portfolio MCP Tunnel
 After=network-online.target portfolio-mcp.service
@@ -8,9 +8,9 @@ Requires=portfolio-mcp.service
 [Service]
 Type=simple
 User=root
-# REDACTED: Environment
+# Host-specific Environment entry omitted; configure securely.
 WorkingDirectory=/opt/portfolio-mcp
-# REVIEW_REQUIRED: ExecStart
+ExecStart=/bin/bash -c 'source /root/.config/tunnel-client/runtime.env && exec /usr/local/bin/tunnel-client run --profile portfolio'
 Restart=always
 RestartSec=5
 StandardOutput=journal
@@ -18,22 +18,3 @@ StandardError=journal
 
 [Install]
 WantedBy=multi-user.target
-
-# Unit fragment or drop-in
-[Service]
-StandardOutput=append:/var/log/portfolio-agent/tunnel.log
-StandardError=append:/var/log/portfolio-agent/tunnel.log
-# REDACTED: Environment
-
-# Unit fragment or drop-in
-[Unit]
-Wants=network-online.target
-Requires=portfolio-mcp.service
-After=network-online.target portfolio-mcp.service
-PartOf=portfolio-mcp.service
-
-[Service]
-# REVIEW_REQUIRED: ExecStartPre
-TimeoutStartSec=360
-Restart=always
-RestartSec=10

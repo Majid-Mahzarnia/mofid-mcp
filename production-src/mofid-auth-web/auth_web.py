@@ -1,3 +1,4 @@
+import os
 from urllib.parse import urlsplit
 import socket
 import json
@@ -88,6 +89,38 @@ button:disabled {
 </body>
 </html>
 """
+
+def auth_origin_policy():
+    """Return exact configured HTTPS Host and Origin allowlists.
+
+    Missing or malformed configuration fails closed.
+    Do not infer the trusted origin from request headers.
+    """
+    try:
+        value = os.environ.get("PORTFOLIO_AUTH_URL", "").strip()
+        if not value or any(ch.isspace() for ch in value):
+            return set(), set()
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme.lower() != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in ("", "/")
+            or parsed.query
+            or parsed.fragment
+            or parsed.port not in (None, 443)
+        ):
+            return set(), set()
+        name = parsed.hostname.lower()
+        host = f"[{name}]" if ":" in name else name
+        hosts = {host, f"{host}:443"}
+        if parsed.netloc.lower() not in hosts:
+            return set(), set()
+        return hosts, {f"https://{item}" for item in hosts}
+    except (ValueError, TypeError):
+        return set(), set()
+
 
 class Handler(BaseHTTPRequestHandler):
 
@@ -353,15 +386,7 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get("Host", "").lower()
         fetch_site = self.headers.get("Sec-Fetch-Site", "")
 
-        allowed_hosts = {
-            "192.0.2.1",
-            "192.0.2.1:443"
-        }
-
-        allowed_origins = {
-            "https://192.0.2.1",
-            "https://192.0.2.1:443"
-        }
+        allowed_hosts, allowed_origins = auth_origin_policy()
 
         if (
             host not in allowed_hosts
@@ -423,14 +448,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
 
-    server = ThreadingHTTPServer(
-        ("0.0.0.0", 443),
-        Handler
-    )
-
-    print("MOFID AUTH WEB READY", flush=True)
-
-
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.minimum_version = ssl.TLSVersion.TLSv1_2
 
@@ -439,9 +456,99 @@ if __name__ == "__main__":
         keyfile="/etc/mofid-auth-web/ssl/server.key"
     )
 
-    server.socket = tls.wrap_socket(
-        server.socket,
-        server_side=True
+    # AUTH_WEB_BOUNDED_TLS_V101
+    import threading
+
+    class BoundedTLSServer(ThreadingHTTPServer):
+
+        daemon_threads = True
+        request_queue_size = 32
+
+        def __init__(self, address, handler, context):
+
+            self.tls_context = context
+            self.slots = threading.BoundedSemaphore(16)
+
+            super().__init__(address, handler)
+
+        def process_request(self, request, address):
+
+            if not self.slots.acquire(blocking=False):
+
+                self.shutdown_request(request)
+                return
+
+            try:
+
+                super().process_request(
+                    request, address
+                )
+
+            except BaseException:
+
+                self.slots.release()
+                self.shutdown_request(request)
+                raise
+
+        def process_request_thread(self, request, address):
+
+            secured = None
+
+            try:
+
+                request.settimeout(8)
+
+                secured = self.tls_context.wrap_socket(
+                    request,
+                    server_side=True,
+                    do_handshake_on_connect=False
+                )
+
+                secured.settimeout(8)
+                secured.do_handshake()
+
+                secured.settimeout(30)
+
+                self.finish_request(
+                    secured, address
+                )
+
+            except (TimeoutError, OSError, ssl.SSLError):
+
+                pass
+
+            except Exception:
+
+                self.handle_error(
+                    request, address
+                )
+
+            finally:
+
+                try:
+
+                    if secured is not None:
+
+                        self.shutdown_request(secured)
+
+                    else:
+
+                        self.shutdown_request(request)
+
+                finally:
+
+                    self.slots.release()
+
+    server = BoundedTLSServer(
+        ("0.0.0.0", 443),
+        Handler,
+        tls
+    )
+
+    print(
+        "MOFID AUTH WEB READY V10.1",
+        flush=True
     )
 
     server.serve_forever()
+

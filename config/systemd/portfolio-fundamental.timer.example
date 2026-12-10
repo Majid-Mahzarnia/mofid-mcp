@@ -1,0 +1,12 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Unit]
+Description=Update Independent Fundamental Research
+
+[Timer]
+OnBootSec=4min
+OnUnitInactiveSec=15min
+AccuracySec=15s
+Unit=portfolio-fundamental.service
+
+[Install]
+WantedBy=timers.target

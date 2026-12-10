@@ -1,0 +1,4 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Unit]
+Requires=portfolio-wal-keeper.service
+After=portfolio-wal-keeper.service

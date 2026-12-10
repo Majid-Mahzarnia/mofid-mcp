@@ -1,0 +1,6 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Service]
+StandardOutput=append:/var/log/portfolio-agent/mcp.log
+StandardError=append:/var/log/portfolio-agent/mcp.log
+# Host-specific Environment entry omitted; configure securely.
+ReadWritePaths=/var/log/portfolio-agent

@@ -1,0 +1,28 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Unit]
+Description=Independent Fundamental Ratio Research V9.5B
+
+[Service]
+Type=oneshot
+User=mofid-agent
+Group=mofid-agent
+ExecStart=/usr/bin/python3 /opt/portfolio-research/fundamental.py
+TimeoutStartSec=120
+UMask=0027
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=512M
+CPUWeight=20
+IOWeight=20
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/portfolio-fundamental

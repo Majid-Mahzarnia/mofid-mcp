@@ -1,0 +1,12 @@
+#!/bin/sh
+# PORTFOLIO_RESEARCH_V9
+# PORTFOLIO_CLI_V8
+
+case "${1:-}" in
+    research|research-dashboard|research-list|research-gaps|research-symbol|research-export|research-refresh|research-health|research-version)
+        exec /usr/bin/python3 /opt/portfolio-research/cli.py "$@"
+        ;;
+    *)
+        exec /usr/bin/python3 /opt/portfolio-cli/portfolio.py "$@"
+        ;;
+esac

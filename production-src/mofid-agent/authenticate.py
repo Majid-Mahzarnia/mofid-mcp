@@ -233,3 +233,4 @@ with sync_playwright() as p:
         context.close()
 
     print("========== SESSION CLOSED ==========")
+

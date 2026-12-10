@@ -1,0 +1,14 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+# PORTFOLIO_RESEARCH_V9
+
+[Unit]
+Description=Schedule Portfolio V9 Research
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=15min
+AccuracySec=30s
+Unit=portfolio-research.service
+
+[Install]
+WantedBy=timers.target

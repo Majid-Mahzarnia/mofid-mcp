@@ -755,3 +755,4 @@ if __name__ == "__main__":
                 "PRAGMA integrity_check"
             ).fetchone()[0]
         )
+

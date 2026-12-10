@@ -1,0 +1,5 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Service]
+StandardOutput=append:/var/log/portfolio-agent/browser.log
+StandardError=append:/var/log/portfolio-agent/browser.log
+# Host-specific Environment entry omitted; configure securely.

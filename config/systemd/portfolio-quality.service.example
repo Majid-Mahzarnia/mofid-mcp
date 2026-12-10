@@ -1,0 +1,25 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Unit]
+Description=Portfolio Research Quality and Risk Audit
+
+[Service]
+Type=oneshot
+User=mofid-agent
+Group=mofid-agent
+ExecStart=/usr/bin/python3 /opt/portfolio-research/quality.py
+TimeoutStartSec=180
+UMask=0027
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=512M
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/portfolio-quality

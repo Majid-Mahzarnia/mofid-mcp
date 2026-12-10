@@ -1,4 +1,4 @@
-# Unit fragment or drop-in
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
 [Unit]
 Description=Mofid Browser Service
 After=network-online.target user@999.service
@@ -10,31 +10,16 @@ Type=simple
 User=mofid-agent
 Group=mofid-browser
 SupplementaryGroups=mofid-agent
-# REDACTED: Environment
-# REDACTED: Environment
-# REDACTED: Environment
+# Host-specific Environment entry omitted; configure securely.
+# Host-specific Environment entry omitted; configure securely.
+# Host-specific Environment entry omitted; configure securely.
 WorkingDirectory=/home/mofid-agent
 RuntimeDirectory=mofid-browser
 RuntimeDirectoryMode=0750
 UMask=0077
-# REVIEW_REQUIRED: ExecStart
+ExecStart=/opt/mofid-agent/venv/bin/python /opt/mofid-agent/browser_service.py
 Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
-
-# Unit fragment or drop-in
-[Service]
-SupplementaryGroups=mofid-auth-ipc
-
-# Unit fragment or drop-in
-[Service]
-# REDACTED: LoadCredentialEncrypted
-# REDACTED: LoadCredentialEncrypted
-
-# Unit fragment or drop-in
-[Service]
-StandardOutput=append:/var/log/portfolio-agent/browser.log
-StandardError=append:/var/log/portfolio-agent/browser.log
-# REDACTED: Environment

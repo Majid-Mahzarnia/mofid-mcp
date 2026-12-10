@@ -1,0 +1,6 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Service]
+CapabilityBoundingSet=
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=
+AmbientCapabilities=CAP_NET_BIND_SERVICE

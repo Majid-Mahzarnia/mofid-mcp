@@ -4,6 +4,13 @@ import uuid
 import fcntl
 import subprocess
 
+# AUTH_GUARD_V10
+from auth_guard import (
+    guard_status,
+    record_block,
+    classify_scanner_error
+)
+
 from market_manager import (
     CONTROL,
     REPORT,
@@ -58,6 +65,45 @@ def run():
             request = read_json(REQUEST, None)
             state = read_json(STATE, {})
             previous = read_json(REPORT, {})
+
+            guard = guard_status()
+
+            if guard.get("blocked"):
+
+                reason = guard["reason"]
+
+                status = (
+                    "WAITING_FOR_AUTH"
+                    if reason == "AUTH_REQUIRED"
+                    else "WAITING_FOR_SESSION_CHECK"
+                    if reason == "SESSION_CHECK_REQUIRED"
+                    else "API_COOLDOWN"
+                )
+
+                if (
+                    state.get("status") != status
+                    or state.get("guard_reason") != reason
+                ):
+
+                    state.update({
+                        "status": status,
+                        "stage": status,
+                        "guard_reason": reason,
+                        "authentication_required":
+                            guard.get(
+                                "authentication_required"
+                            ),
+                        "error": None
+                    })
+
+                    atomic_json(STATE, state)
+
+                    log(
+                        "MARKET_SCAN_PAUSED",
+                        reason=reason
+                    )
+
+                return
 
             if request is None:
 
@@ -120,11 +166,82 @@ def run():
                 cwd="/home/mofid-agent",
                 timeout=900,
                 stdout=subprocess.DEVNULL,
-                stderr=None,
+                stderr=subprocess.PIPE,
+                text=True,
                 check=False
             )
 
+            stderr = process.stderr or ""
+
+            # Only known scanner diagnostics are logged.
+            allowed = (
+                "STANDARD_QUOTE_GATE:",
+                "STANDARD_VALIDATION_SKIP:",
+                "HISTORY_ONLY_SAVED:",
+                "V95_HISTORY_RESERVED:",
+                "V96_FINANCIAL_PRIORITY:",
+                "V96_FINANCIAL_OPERATION:",
+                "STANDARD_PRIORITY_V4:",
+                "INDEPENDENT_FINANCIAL_ATTEMPT:",
+                "INDEPENDENT_FINANCIAL_SUCCESS:",
+                "INDEPENDENT_FINANCIAL_SKIP:"
+            )
+
+            import re
+
+            for line in stderr.splitlines():
+
+                if (
+                    line.startswith(allowed)
+                    and len(line) <= 250
+                    and re.fullmatch(
+                        r"[A-Za-z0-9_: .-]+",
+                        line
+                    )
+                ):
+
+                    print(line, flush=True)
+
             if process.returncode != 0:
+
+                reason = classify_scanner_error(
+                    stderr
+                )
+
+                if reason:
+
+                    record_block(reason, "MARKET")
+
+                    status = (
+                        "WAITING_FOR_AUTH"
+                        if reason == "AUTH_REQUIRED"
+                        else "WAITING_FOR_SESSION_CHECK"
+                        if reason == "SESSION_CHECK_REQUIRED"
+                        else "API_COOLDOWN"
+                    )
+
+                    current.update({
+                        "status": status,
+                        "stage": status,
+                        "guard_reason": reason,
+                        "completed_at": now(),
+                        "authentication_required":
+                            reason == "AUTH_REQUIRED",
+                        "duration_seconds": round(
+                            time.monotonic() - started,
+                            2
+                        ),
+                        "error": reason
+                    })
+
+                    atomic_json(STATE, current)
+
+                    log(
+                        "MARKET_SCAN_PAUSED",
+                        reason=reason
+                    )
+
+                    return
 
                 raise RuntimeError(
                     "Scanner exit code "

@@ -1,0 +1,12 @@
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
+[Unit]
+Description=Update Portfolio Status Snapshot Every Two Minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=120s
+AccuracySec=5s
+Unit=portfolio-status.service
+
+[Install]
+WantedBy=timers.target

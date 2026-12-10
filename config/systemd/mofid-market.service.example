@@ -1,4 +1,4 @@
-# Unit fragment or drop-in
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
 [Unit]
 Description=Mofid Market Research Scanner
 Wants=network-online.target
@@ -10,12 +10,12 @@ Type=oneshot
 User=mofid-agent
 Group=mofid-agent
 WorkingDirectory=/home/mofid-agent
-# REDACTED: Environment
-# REDACTED: Environment
-# REDACTED: Environment
-# REDACTED: Environment
+# Host-specific Environment entry omitted; configure securely.
+# Host-specific Environment entry omitted; configure securely.
+# Host-specific Environment entry omitted; configure securely.
+# Host-specific Environment entry omitted; configure securely.
 UMask=0077
 TimeoutStartSec=960
-# REVIEW_REQUIRED: ExecStart
+ExecStart=/opt/mofid-agent/venv/bin/python -u /opt/mofid-agent/market_worker.py
 StandardOutput=journal
 StandardError=journal

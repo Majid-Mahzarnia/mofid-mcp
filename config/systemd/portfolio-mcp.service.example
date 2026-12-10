@@ -1,4 +1,4 @@
-# Unit fragment or drop-in
+# REVIEW TEMPLATE ONLY; not a verified fresh-install unit.
 [Unit]
 Description=Portfolio MCP Server
 After=network-online.target
@@ -6,47 +6,12 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=nobody
+User=portfolio-mcp
 Group=nogroup
 WorkingDirectory=/opt/portfolio-mcp
-# REVIEW_REQUIRED: ExecStart
+ExecStart=/opt/portfolio-mcp/venv/bin/python /opt/portfolio-mcp/server.py
 Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
-
-# Unit fragment or drop-in
-[Service]
-SupplementaryGroups=mofid-browser
-
-# Unit fragment or drop-in
-[Service]
-User=portfolio-mcp
-Group=portfolio-mcp
-SupplementaryGroups=mofid-browser
-
-# Unit fragment or drop-in
-[Service]
-StandardOutput=append:/var/log/portfolio-agent/mcp.log
-StandardError=append:/var/log/portfolio-agent/mcp.log
-# REDACTED: Environment
-ReadWritePaths=/var/log/portfolio-agent
-
-# Unit fragment or drop-in
-[Service]
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ProtectKernelTunables=true
-ProtectKernelModules=true
-ProtectControlGroups=true
-ProtectKernelLogs=true
-RestrictSUIDSGID=true
-RestrictRealtime=true
-LockPersonality=true
-UMask=0077
-CapabilityBoundingSet=
-AmbientCapabilities=
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

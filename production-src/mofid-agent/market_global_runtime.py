@@ -561,3 +561,4 @@ def ensure_global_consistency():
         raise RuntimeError("GLOBAL_COVERAGE_INVALID")
 
     return coverage
+

@@ -7,6 +7,9 @@ import fcntl
 import shutil
 import subprocess
 
+# AUTH_GUARD_V10
+from auth_guard import guard_status, record_block
+
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -156,6 +159,136 @@ def run_stage(name, script, timeout):
 
     if result.returncode != 0:
 
+        # REFRESH_SAFE_DIAGNOSTICS_V94
+        safe_errors = {
+            "INVALID XLSX": "INVALID_XLSX",
+            "REPORT HAS NO HEADERS": "REPORT_NO_HEADERS",
+            "DATE COLUMN MISSING": "DATE_COLUMN_MISSING",
+            "DATE FILTER NOT UNIQUE": "DATE_FILTER_NOT_UNIQUE",
+            "DATE FILTER REJECTED": "DATE_FILTER_REJECTED",
+            "SEARCH BUTTON NOT UNIQUE": "SEARCH_BUTTON_NOT_UNIQUE",
+            "SEARCH BUTTON DISABLED": "SEARCH_BUTTON_DISABLED",
+            "START DATE CHANGED": "START_DATE_CHANGED",
+            "END DATE CHANGED": "END_DATE_CHANGED",
+            "EXPORT BUTTON NOT UNIQUE": "EXPORT_BUTTON_NOT_UNIQUE",
+            "EXPORT BUTTON DISABLED": "EXPORT_BUTTON_DISABLED",
+            "DOWNLOAD FAILED": "DOWNLOAD_FAILED",
+            "DOWNLOADED FILE NOT FOUND": "DOWNLOAD_FILE_NOT_FOUND",
+            "INVALID DOWNLOAD FORMAT": "INVALID_DOWNLOAD_FORMAT"
+        }
+
+        categories = {
+            "TRANSACTIONS",
+            "TRADES"
+        }
+
+        safe_exception_types = {
+            "TimeoutError",
+            "RuntimeError",
+            "Error",
+            "TargetClosedError",
+            "FileNotFoundError",
+            "PermissionError",
+            "BadZipFile",
+            "InvalidFileException",
+            "ValueError",
+            "KeyError",
+            "IndexError",
+            "OSError"
+        }
+
+        events = []
+        category = "UNKNOWN"
+        checkpoint = "UNKNOWN"
+
+        for raw_line in output.splitlines():
+
+            line = raw_line.strip()
+
+            for candidate in categories:
+
+                if line == "========== " + candidate + " ==========":
+
+                    category = candidate
+                    checkpoint = "CATEGORY_START"
+
+                    events.append({
+                        "category": category,
+                        "event": checkpoint
+                    })
+
+            if line == "========== APPLY DATE FILTER ==========":
+
+                checkpoint = "APPLY_DATE_FILTER"
+
+            elif line == "DATE FILTER: ACCEPTED BY UI":
+
+                checkpoint = "DATE_FILTER_ACCEPTED"
+
+            elif line == "========== DOWNLOAD HISTORY ==========":
+
+                checkpoint = "DOWNLOAD_STARTED"
+
+            elif line.startswith("SAVED FILE:"):
+
+                checkpoint = "DOWNLOAD_SAVED"
+
+            elif line == "HISTORY EXPORT: PASS":
+
+                checkpoint = "EXPORT_COMPLETED"
+
+                events.append({
+                    "category": category,
+                    "event": checkpoint
+                })
+
+            elif line.startswith("ERROR TYPE:"):
+
+                error_type = line.split(":", 1)[1].strip()
+
+                events.append({
+                    "category": category,
+                    "checkpoint": checkpoint,
+                    "error_type": (
+                        error_type
+                        if error_type in safe_exception_types
+                        else "OTHER_EXCEPTION"
+                    )
+                })
+
+            elif line.startswith("ERROR:"):
+
+                error_text = line.split(":", 1)[1].strip()
+
+                events.append({
+                    "category": category,
+                    "checkpoint": checkpoint,
+                    "reason": safe_errors.get(
+                        error_text,
+                        "UNCLASSIFIED_ERROR"
+                    )
+                })
+
+            elif line in {
+                "TRANSACTIONS: PASS",
+                "TRANSACTIONS: FAIL",
+                "TRADES: PASS",
+                "TRADES: FAIL"
+            }:
+
+                events.append({
+                    "event": line
+                })
+
+        log(
+            "STAGE_SAFE_DIAGNOSTICS",
+            stage=name,
+            last_category=category,
+            last_checkpoint=checkpoint,
+            events=events[-40:],
+            raw_output_logged=False
+        )
+
         log(
             "STAGE_ERROR",
             stage=name,
@@ -209,6 +342,41 @@ with LOCK.open("a") as lock:
         sys.exit(0)
 
     state = read_json(STATE)
+
+    guard = guard_status()
+
+    if guard.get("blocked"):
+
+        reason = guard["reason"]
+
+        status = (
+            "AUTH_REQUIRED"
+            if reason == "AUTH_REQUIRED"
+            else "WAITING_FOR_SESSION_CHECK"
+            if reason == "SESSION_CHECK_REQUIRED"
+            else "API_COOLDOWN"
+        )
+
+        if (
+            state.get("status") != status
+            or state.get("guard_reason") != reason
+        ):
+
+            update_state(
+                status=status,
+                stage=status,
+                guard_reason=reason,
+                authentication_required=guard.get(
+                    "authentication_required"
+                )
+            )
+
+            log(
+                "REFRESH_PAUSED",
+                reason=reason
+            )
+
+        sys.exit(0)
 
     requested = REQUEST.is_file()
 
@@ -355,7 +523,9 @@ with LOCK.open("a") as lock:
             duration_seconds=duration,
             report_generated_at=report["generated_at"],
             error=None,
-            error_type=None
+            error_type=None,
+            guard_reason=None,
+            authentication_required=False
         )
 
         log(
@@ -377,6 +547,15 @@ with LOCK.open("a") as lock:
     except Exception as exc:
 
         restore_previous()
+
+        if str(exc) == "AUTH_REQUIRED":
+
+            # The existing refresh error may indicate
+            # authentication or location failure.
+            record_block(
+                "SESSION_CHECK_REQUIRED",
+                "REFRESH"
+            )
 
         status = (
             "AUTH_REQUIRED"

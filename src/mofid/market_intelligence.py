@@ -813,3 +813,4 @@ def enrich_intelligence(report):
     )
 
     return report
+

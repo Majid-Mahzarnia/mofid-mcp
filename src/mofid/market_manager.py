@@ -118,6 +118,29 @@ def get_market_scan_status():
 
     result = dict(state)
 
+    # AUTH_GUARD_V10
+    from auth_guard import guard_status
+
+    guard = guard_status()
+
+    result["auth_guard"] = guard
+
+    if guard.get("blocked"):
+
+        reason = guard["reason"]
+
+        result["status"] = (
+            "WAITING_FOR_AUTH"
+            if reason == "AUTH_REQUIRED"
+            else "WAITING_FOR_SESSION_CHECK"
+            if reason == "SESSION_CHECK_REQUIRED"
+            else "API_COOLDOWN"
+        )
+
+        result["authentication_required"] = (
+            guard.get("authentication_required")
+        )
+
     result["request_pending"] = request is not None
 
     if request:
@@ -126,7 +149,10 @@ def get_market_scan_status():
             "request_id"
         )
 
-        if result.get("status") != "RUNNING":
+        if (
+            result.get("status") != "RUNNING"
+            and not guard.get("blocked")
+        ):
             result["status"] = "QUEUED"
 
     if report:
