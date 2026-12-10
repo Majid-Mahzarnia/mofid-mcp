@@ -20,14 +20,14 @@ from collections import Counter
 from zoneinfo import ZoneInfo
 import discovery as d
 
-VERSION="0.2.0-statement-pilot"
+VERSION="0.2.1-statement-pilot"
 TEHRAN=ZoneInfo("Asia/Tehran")
 # Explicit bounded calendar anchor, verified for 1405 only.
 # https://taghvimshamsi.ir/en/calendar/1405/
 DIGITS=str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩","01234567890123456789")
 MAX_BYTES=16*1024*1024
 MAX_CELLS=60000
-MAX_REQUESTS=4
+MAX_REQUESTS=8 # Includes at most one validated redirect per report
 MIN_INTERVAL=5
 TITLE=re.compile(r"اطلاعات و صورت های مالی(?: میان دوره ای| میاندوره ای| سالانه)?(?: (?P<consolidated>تلفیقی))? دوره (?P<months>3|6|9|12) ماهه منتهی به (?P<end>1405/\d{2}/\d{2}) \((?P<audit>حسابرسی شده|حسابرسی نشده)\)(?: ?(?P<revision>\(اصلاحیه\)))?\Z")
 def clean(s):
@@ -142,12 +142,30 @@ def structure(x):
       "embedded_json":[{"variable":e["variable"],"schema":d.inventory(e["data"])} for e in x["embedded_json"]],
       "verified_statement_values":False}
 
+def interim_target(source,location):
+    """Only the observed same-origin interim statement redirect, same serial."""
+    if not isinstance(location,str) or not location or any(ord(x)<32 for x in location) or "\\" in location:
+        raise d.Stop("REDIRECT_LOCATION_INVALID")
+    try:
+        p=up.urlsplit(source)
+        target=up.urlsplit(up.urljoin(source,location))
+        before=up.parse_qs(p.query,keep_blank_values=True,strict_parsing=True)
+        after=up.parse_qs(target.query,keep_blank_values=True,strict_parsing=True)
+    except ValueError:raise d.Stop("REDIRECT_LOCATION_INVALID") from None
+    serial=before.get("LetterSerial",[])
+    if (p.scheme!="https" or p.netloc not in ("www.codal.ir","codal.ir") or
+        p.path!="/Reports/Decision.aspx" or p.fragment or
+        target.scheme!=p.scheme or target.netloc!=p.netloc or target.fragment or
+        target.path!="/Reports/InterimStatement.aspx" or
+        len(serial)!=1 or not serial[0] or after!={"LetterSerial":serial}):
+        raise d.Stop("REDIRECT_NOT_APPROVED")
+    return target.geturl()
+
 class Client:
     def __init__(self):
         self.http=ur.build_opener(ur.ProxyHandler({}),d.NoRedirect(),ur.HTTPSHandler(context=ssl.create_default_context()))
-        self.count=0;self.last=None
-    def get(self,url):
-        if d.report_link(url)!=url or up.urlsplit(url).path!="/Reports/Decision.aspx":raise d.Stop("URL_NOT_ALLOWED")
+        self.count=0;self.last=None;self.last_trace=[]
+    def _request(self,url):
         if self.count>=MAX_REQUESTS:raise d.Stop("REQUEST_BUDGET")
         if self.last is not None:
             wait=MIN_INTERVAL-(time.monotonic()-self.last)
@@ -156,11 +174,24 @@ class Client:
         try:
             req=ur.Request(url,headers={"Accept":"text/html","User-Agent":"ATLAS-Codal-Research/0.2","Accept-Encoding":"identity"})
             with self.http.open(req,timeout=25) as r:
+                self.last_trace.append({"path":up.urlsplit(url).path,"status":r.status})
                 if r.status!=200 or r.geturl()!=url or "text/html" not in r.headers.get("Content-Type","").lower():raise d.Stop("UNEXPECTED_HTML_RESPONSE")
                 raw=r.read(MAX_BYTES+1)
-        except ue.HTTPError as e:raise d.Stop("HTTP_"+str(e.code)) from None
+        except ue.HTTPError as e:
+            self.last_trace.append({"path":up.urlsplit(url).path,"status":e.code})
+            if e.code==302:return None,e.headers.get("Location")
+            raise d.Stop("HTTP_"+str(e.code)) from None
         except (ue.URLError,OSError,TimeoutError) as e:raise d.Stop("NETWORK_"+type(e).__name__) from None
         if len(raw)>MAX_BYTES:raise d.Stop("RESPONSE_SIZE_LIMIT")
+        return raw,None
+    def get(self,url):
+        self.last_trace=[]
+        if d.report_link(url)!=url or up.urlsplit(url).path!="/Reports/Decision.aspx":raise d.Stop("URL_NOT_ALLOWED")
+        raw,location=self._request(url)
+        if raw is not None:return raw
+        target=interim_target(url,location)
+        raw,location=self._request(target)
+        if raw is None:raise d.Stop("ADDITIONAL_REDIRECT_BLOCKED")
         return raw
 
 def save_bytes(path,raw):
@@ -199,10 +230,10 @@ def run(source,out,client,now):
             x=extract(raw)
             d.write_new(out/(stem+".cells.json"),x)
             result.update(status="HTML_STRUCTURE_EXTRACTED" if x["html_cell_count"] or x["embedded_json"] else "HTML_RECEIVED_STRUCTURE_EMPTY",bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest(),
-              local_html=stem+".html",local_cells=stem+".cells.json",structure=structure(x))
+              local_html=stem+".html",local_cells=stem+".cells.json",structure=structure(x),http_trace=getattr(client,"last_trace",[]))
             print("STATEMENT_STRUCTURE:",symbol,c["tracing_no"],len(raw),x["html_cell_count"],len(x["embedded_json"]),flush=True)
         except d.Stop as e:
-            result["status"]="STOPPED";report["status"]="STOPPED_INCOMPLETE";report["stop_reason"]=str(e);break
+            result["http_trace"]=getattr(client,"last_trace",[]);result["status"]="STOPPED";report["status"]="STOPPED_INCOMPLETE";report["stop_reason"]=str(e);break
     report["request_count"]=client.count
     report["structure_counts"]=dict(Counter(x["status"] for x in report["samples"]))
     if report["status"]=="PILOT_ONLY" and not report["structure_counts"].get("HTML_STRUCTURE_EXTRACTED"):
