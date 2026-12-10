@@ -6,6 +6,7 @@ import argparse
 from collections import Counter
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -46,8 +47,9 @@ CREATE TABLE sightings(run_id INTEGER,seq INTEGER,isin TEXT,trace TEXT,source_sh
     return db
 def get_queue(path):
     queue,_,map_hash=i.load_map(path)
-    p=json.loads(n.read_fixed(path))
-    require(__import__("hashlib").sha256(n.read_fixed(path)).hexdigest()==map_hash,"MAP_CHANGED")
+    raw=n.read_fixed(path)
+    require(hashlib.sha256(raw).hexdigest()==map_hash,"MAP_CHANGED")
+    p=json.loads(raw)
     by={r["isin"]:r for r in p["rows"]}
     for q in queue:
         row=by[q["isin"]];c=row.get("candidate") or {}
@@ -109,6 +111,7 @@ def run(map_path,out,isin,budget,client,now):
                     else:
                         require(not seen.intersection(traces),"PAGE_OVERLAP_OR_REPEAT")
                         require(earliest is None or info["latest_publication"] is None or dt.datetime.fromisoformat(info["latest_publication"])<=dt.datetime.fromisoformat(earliest),"CROSS_PAGE_DATE_ORDER")
+                    if purpose=="SCAN" and not traces and not (requested==1 and head_total==0):raise d.Stop("EMPTY_NONZERO_OR_LATER_PAGE_REVIEW")
                     summary={k:v for k,v in info.items() if k not in ("records","trace_sequence")}
                     summary.update(requested_page=requested,purpose=purpose,canonical_body_sha256=fp,http_body_sha256=wire_hash,bytes=size,sequence=seq)
                     with db:
@@ -126,7 +129,7 @@ def run(map_path,out,isin,budget,client,now):
                     # Never declare complete history from this undocumented API.
                     if traces and info["counts"].get("OUTSIDE_SIX_MONTH_WINDOW",0)==len(traces):boundary="OLDER_PAGE"
                     elif not traces and requested==1 and head_total==0:boundary="EMPTY_HEAD"
-                    elif not traces:raise d.Stop("EMPTY_NONZERO_OR_LATER_PAGE_REVIEW")
+
                 except d.Stop as ex:
                     reason=str(ex);status="BLOCKED_SOURCE_REVIEW"
                     with db:db.execute("UPDATE requests SET status='STOPPED',evidence_json=COALESCE(evidence_json,?) WHERE run_id=? AND seq=?",(n.dump_key({"reason":reason}),rid,seq))
