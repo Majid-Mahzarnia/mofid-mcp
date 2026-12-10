@@ -1,5 +1,15 @@
 # Mofid MCP — Portfolio Monitor
 
+## Atlas integrated installation (web UI + core + MCP)
+
+Atlas adds visual dashboards and a unified installer on main. Fresh-host and existing UI-upgrade paths are supported; a clean-VM end-to-end installation has not yet been verified. External tunnel registration and Mofid login require account authorization. [Atlas guide](control-center/README.md).
+
+```bash
+sudo apt-get update && sudo apt-get install -y curl ca-certificates
+curl -fL --retry 3 https://raw.githubusercontent.com/Majid-Mahzarnia/mofid-mcp/384b12d2e160d27d13bae83f22a5ca0df8d55d79/control-center/one-click-install.sh -o portfolio-atlas.sh
+echo "501e70f1a7a33bd7187b2049369345bc91d7bdbad705609e221287296ac2b667  portfolio-atlas.sh" | sha256sum -c - && sudo bash portfolio-atlas.sh
+```
+
 ## Automated installation
 
 ```bash
