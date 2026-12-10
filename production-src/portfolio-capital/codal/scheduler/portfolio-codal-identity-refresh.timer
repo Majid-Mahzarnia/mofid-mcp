@@ -1,0 +1,11 @@
+[Unit]
+Description=ATLAS identity map age check every twelve hours
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=12h
+AccuracySec=1min
+Unit=portfolio-codal-identity-refresh.service
+
+[Install]
+WantedBy=timers.target
