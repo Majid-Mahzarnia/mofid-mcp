@@ -38,3 +38,7 @@ The imported source was not altered to satisfy older tests:
 - `test_capital_tsetmc_catalog_refresh.py`: staging no longer rejects a catalog older than 48 hours.
 - `test_capital_mcp.py`: `portfolio-mcp/server.py` already contains the capital extension, so the patch step refuses it.
 - Workflows with frozen-source guards are expected to fail until they are revised.
+
+### افزوده در ۲۵ دسامبر / Added on 2026-12-25
+
+- `production-src/host-tools/install-market-global-integration`: a one-off patcher dated 2026-12-08, missed by the first import. It is kept for the record and is not part of the `staging-snapshot-2026-12-24` tag. Do not run it as an installer.
