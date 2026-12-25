@@ -29,3 +29,6 @@ browser-profile/
 credentials/
 reports/
 backups/
+
+# Local environment values
+/env/
