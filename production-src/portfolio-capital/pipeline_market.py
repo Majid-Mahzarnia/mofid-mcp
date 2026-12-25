@@ -20,15 +20,16 @@ DB=Path("/home/mofid-agent/database/market.db")
 ARCHIVE=Path("/home/mofid-agent/market/raw")
 PORTFOLIO=Path("/home/mofid-agent/reports/mofid-report.json")
 def snapshot(src,dst):
-    deadline=time.monotonic()+120
+    deadline=time.monotonic()+600
     with closing(sqlite3.connect(src.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)) as a,closing(sqlite3.connect(dst)) as b:
         a.execute("PRAGMA query_only=ON")
         size=a.execute("PRAGMA page_count").fetchone()[0]*a.execute("PRAGMA page_size").fetchone()[0]
-        pc.require(0<size<=1024**3,"DATABASE_SIZE_LIMIT")
+        limit=min(8*1024**3,(shutil.disk_usage(dst.parent).free-1024**3)//3)
+        pc.require(0<size<=limit,"DATABASE_SIZE_LIMIT_OR_DISK_RESERVE")
         # No recursive SQLite calls from callback: capture page size first.
         page_size=a.execute("PRAGMA page_size").fetchone()[0]
         def checked(status,remaining,total):
-            pc.require(time.monotonic()<deadline and total*page_size<=1024**3,"BACKUP_LIMIT")
+            pc.require(time.monotonic()<deadline and total*page_size<=limit,"BACKUP_LIMIT")
         a.backup(b,pages=256,progress=checked,sleep=.05)
         pc.require(b.execute("PRAGMA quick_check").fetchall()==[("ok",)],"SNAPSHOT_INTEGRITY")
     dst.chmod(0o600)

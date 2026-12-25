@@ -1,0 +1,34 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS bounded read-only file discovery
+After=atlas-admin-v4.service
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I -B /opt/atlas-file-discovery/launch.py
+RuntimeDirectory=atlas-file-discovery
+RuntimeDirectoryMode=0755
+UMask=0077
+Restart=on-failure
+RestartSec=3
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=no
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_CHOWN
+ReadWritePaths=/run/atlas-file-discovery
+InaccessiblePaths=-/etc/shadow -/etc/gshadow -/etc/credstore -/etc/credstore.encrypted -/etc/ssl/private -/etc/ssh -/etc/portfolio-control-center -/etc/atlas-admin-v4 -/root/.ssh -/root/atlas-admin-approval -/var/lib/atlas-admin-v4-updater -/run/portfolio-control-broker
+MemoryMax=128M
+TasksMax=8
+[Install]
+WantedBy=multi-user.target

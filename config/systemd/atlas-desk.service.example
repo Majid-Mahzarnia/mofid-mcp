@@ -1,0 +1,30 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS offline decision desk
+After=local-fs.target
+Requires=atlas-desk.socket
+[Service]
+Type=simple
+User=mofid-agent
+Group=portfolio-ui
+UMask=0077
+StateDirectory=atlas-desk-policy
+StateDirectoryMode=0700
+WorkingDirectory=/opt/atlas-desk
+ExecStart=/usr/bin/python3 -EsB /opt/atlas-desk/desk.py
+Restart=on-failure
+RestartSec=10
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+CapabilityBoundingSet=
+TasksMax=12
+MemoryMax=512M
+CPUQuota=75%

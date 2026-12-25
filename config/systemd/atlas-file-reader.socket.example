@@ -1,0 +1,13 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=Root-only socket for ATLAS non-privileged file reader
+[Socket]
+ListenStream=/run/atlas-file-reader.sock
+SocketUser=root
+SocketGroup=root
+SocketMode=0600
+Accept=no
+Service=atlas-file-reader.service
+RemoveOnStop=yes
+[Install]
+WantedBy=sockets.target

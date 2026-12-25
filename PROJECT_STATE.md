@@ -1,5 +1,7 @@
 # Project State
 
+**2026-12-24: major overhaul in progress.** `production-src/` now includes the sanitized staging source. See [the sync record](docs/STAGING_SYNC_2026-12-24.md). Entries below are historical.
+
 Production source export: 2026-12-09.
 This repository contains a sanitized production snapshot.
 

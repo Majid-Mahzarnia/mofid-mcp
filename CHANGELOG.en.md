@@ -2,6 +2,12 @@
 
 [فارسی](CHANGELOG.md)
 
+## staging-snapshot-2026-12-24 — Major overhaul begins
+
+- The project has entered a major overhaul.
+- Imported source that existed only on staging: decision desk, market intelligence, options, monthly reports, administration tools and collector updates.
+- This is not a stable release. [Details](docs/STAGING_SYNC_2026-12-24.md)
+
 ## v0.1.0-alpha.3 — Production source synchronization (2026-12-09)
 
 - Publishes 53 source files across Agent, MCP and Auth Web, including Global Runtime.

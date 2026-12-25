@@ -17,6 +17,7 @@ import discovery as d
 import identity_refresh as r
 import identity_promote as p
 import identity_migration as migration
+import worker as collection_worker
 
 APP=Path("/opt/portfolio-codal-collector")
 STATE=Path("/var/lib/portfolio-codal-collector")
@@ -53,7 +54,14 @@ def pair(expected,full=False):
         meta=dict(db.execute("SELECT key,value FROM meta"))
         require(meta.get("map_sha256")==expected and meta.get("decision")=="NO_TRADE","STATE_SOURCE_MISMATCH")
         if full:migration.integrity(db)
-        blocked=bool(db.execute("SELECT 1 FROM queue WHERE status LIKE 'BLOCKED%' LIMIT 1").fetchone())
+        blocked=False
+        if db.execute(
+            "SELECT 1 FROM queue WHERE status LIKE 'BLOCKED%' LIMIT 1"
+        ).fetchone():
+            try:
+                collection_worker.isolated_network_failures(db)
+            except Exception:
+                blocked=True
     return blocked
 def quiesce():
     command("systemctl","stop",CT,PT)
@@ -101,7 +109,7 @@ def execute(check_only=False):
             command("systemctl","is-active","--quiet",timer)
             command("systemctl","is-enabled","--quiet",timer)
         require(AUDIT.lstat().st_uid==0 and stat.S_ISDIR(AUDIT.lstat().st_mode) and not AUDIT.stat().st_mode&0o022,"AUDIT_DIRECTORY")
-        require(sum(1 for _ in AUDIT.glob("codal-identity-auto-*"))<32,"AUDIT_RETENTION_REVIEW")
+        require(sum(1 for _ in AUDIT.glob("codal-identity-auto-*"))<365,"AUDIT_RETENTION_REVIEW")
         require(shutil.disk_usage(AUDIT).free>=1024*1024*1024,"DISK_RESERVE")
         run=Path(tempfile.mkdtemp(prefix="codal-identity-auto-",dir=AUDIT));run.chmod(0o755)
         print("IDENTITY_AUTO_DIR:",run,flush=True)

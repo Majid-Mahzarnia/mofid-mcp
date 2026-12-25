@@ -14,7 +14,7 @@ from contextlib import closing
 
 os.umask(0o077)
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 
 ROOT = Path("/opt/mofid-agent")
 HOME = Path("/home/mofid-agent")
@@ -26,6 +26,7 @@ DATABASE = (
 
 INPUT = MARKET / "full-backtest-input.json"
 STATE = MARKET / "continuous-backtest-state.json"
+GENERATION = MARKET / "continuous-backtest-generation.json"
 LOCK = MARKET / ".continuous-backtest.lock"
 
 MODELS = {
@@ -251,19 +252,22 @@ def read_state():
     return {}
 
 
-def report_matches(path, source_id):
-
+def report_evidence(path,source_id):
     try:
+        raw=path.read_bytes()
+        report=json.loads(raw)
+        generated=datetime.fromisoformat(report["generated_at"])
+        if (report.get("source_market_run")!=source_id or not isinstance(report.get("run_id"),str)
+            or report.get("mode") not in ("EXPLORATORY_BACKTEST","EXPLORATORY_TEMPORAL_SPLIT")
+            or type(report.get("symbols")) is not int or report["symbols"]<=0
+            or not isinstance(report.get("results"),dict) or not report["results"]
+            or generated.tzinfo is None or generated>datetime.now(timezone.utc)):
+            return None
+        return {"file":path.name,"sha256":hashlib.sha256(raw).hexdigest(),"run_id":report["run_id"],"generated_at":generated.isoformat(),"symbols":report["symbols"],"mode":report["mode"]}
+    except (OSError,ValueError,TypeError,KeyError):return None
 
-        report = json.loads(path.read_text())
-
-        return (
-            report.get("source_market_run")
-            == source_id
-        )
-
-    except (OSError, ValueError):
-        return False
+def report_matches(path,source_id):
+    return report_evidence(path,source_id) is not None
 
 
 def run_snapshot(snapshot_path):
@@ -384,6 +388,10 @@ def run_snapshot(snapshot_path):
             flush=True
         )
 
+    reports={model:report_evidence(path,source_id) for model,path in MODELS.items()}
+    if not all(reports.values()):raise RuntimeError("BACKTEST_GENERATION_INCOMPLETE")
+    atomic_json(GENERATION,{"schema_version":"atlas.backtest-generation.1","generated_at":now(),"source_market_run":source_id,"fingerprint":fingerprint,"source_candles":candles,"eligible_symbols":len(details),"reports":reports,"status":"EXPLORATORY_RESEARCH_ONLY","decision":"NO_TRADE","ranking_eligible":False,"independent_holdout_verified":False})
+    print("BACKTEST_GENERATION: PASS",source_id,flush=True)
     print("EXTERNAL_REQUESTS: NONE")
     print("TRADING_ACTIONS: NONE")
     print("STATUS: CONTINUOUS_BACKTEST_COMPLETED")

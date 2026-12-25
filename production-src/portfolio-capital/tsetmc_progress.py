@@ -4,6 +4,7 @@ from contextlib import closing
 import datetime as dt
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import stat
@@ -13,6 +14,7 @@ import tsetmc_bootstrap as b
 import tsetmc_flow_queue as f
 import tsetmc_evidence_audit as a
 import tsetmc_catalog_refresh as r
+import tsetmc_incremental as inc
 
 PUBLIC=Path("/var/lib/portfolio-tsetmc-public")
 SCHEMA="capital.tsetmc.progress.1"
@@ -47,6 +49,33 @@ def classify(hold,age,blocked,request_failed,catalog_age,running,price_pending,f
     if hold=="EXHAUSTED":
         return "INITIAL_QUEUE_EXHAUSTED" if not price_pending and not flow_pending else "STATE_REVIEW"
     return "PENDING" if price_pending or flow_pending else "INITIAL_QUEUE_EXHAUSTED"
+# Public diagnostics expose only bounded, predefined aggregate reason codes.
+# Never publish symbols, ISINs, endpoints, file paths or exception messages.
+SAFE_FAILURE_CODES=frozenset({
+    "URLError","TimeoutError","ConnectionError","ConnectionResetError",
+    "ConnectionRefusedError","RemoteDisconnected","IncompleteRead","SSLError",
+    "SSLCertVerificationError","JSONDecodeError","UnicodeDecodeError","OSError",
+    "PermissionError","FileNotFoundError","IntegrityError","OperationalError",
+    "HTTP_OR_REDIRECT","CONTENT_TYPE","DECLARED_BODY_LIMIT","BODY_LIMIT",
+    "RESPONSE_OBJECT","RUN_BUDGET","TOTAL_BUDGET","CLOCK_ROLLBACK","STORAGE_BUDGET",
+    "INFO_IDENTITY_REVIEW","SEED_REPLAY","SINGLE_DAY_REPLAY","SESSION_DATE_CHANGED",
+    "QUEUE_TRANSITION","BLOCKED_INTERRUPTED","INTERRUPTED","ValueError",
+})
+def public_reason(reason):
+    if isinstance(reason,str) and (reason in SAFE_FAILURE_CODES or re.fullmatch(r"HTTP_STOP_[45][0-9]{2}",reason)):
+        return reason
+    return "UNKNOWN" if reason is None else "OTHER"
+def failure_counts(db):
+    queue={};requests={}
+    for why,n in db.execute("SELECT reason,COUNT(*) FROM queue WHERE status IN ('BLOCKED_SOURCE_REVIEW','BLOCKED_INTERRUPTED') GROUP BY reason"):
+        key=public_reason(why);queue[key]=queue.get(key,0)+n
+    for purpose,why,http,n in db.execute("SELECT purpose,reason,http,COUNT(*) FROM requests WHERE status IN ('BLOCKED_SOURCE','BLOCKED_INTERRUPTED') GROUP BY purpose,reason,http"):
+        safe_purpose=purpose if purpose in ('identity','daily','adjustments','single') else 'OTHER'
+        code=public_reason(why)
+        status=str(http) if type(http) is int and 100<=http<=599 else 'NONE'
+        key=safe_purpose+':'+code+':'+status
+        requests[key]=requests.get(key,0)+n
+    return {"queue_reason_counts":queue,"request_failure_counts":requests}
 def snapshot(root,now):
     w.r.private_dir(root)
     st=(root/"queue.db").lstat()
@@ -62,10 +91,25 @@ def snapshot(root,now):
         require(set(q)<=QUEUE_STATES and sum(q.values())==609 and set(req)<=REQ_STATES,"QUEUE_COUNTS")
         require(q.get("MISSING_MAPPING",0)==9 and q.get("RUNNING",0)<=1 and req.get("IN_FLIGHT",0)<=1,"QUEUE_INVENTORY")
         require(sum(req.values())<=w.MAX_TOTAL_REQUESTS,"REQUEST_BUDGET")
+        diagnostics=failure_counts(db)
+        isolated_verified=False
+        isolated_price=0
+        try:
+            w.isolated_http_failures(db)
+            isolated_verified=True
+            isolated_price=q.get("BLOCKED_SOURCE_REVIEW",0)
+        except Exception:
+            pass
         days=db.execute("SELECT COUNT(*) FROM daily_candidates").fetchone()[0]
         require(0<=days<=600*190,"DAILY_COUNT")
         completed=q.get("DAILY_CANDIDATES_ONLY",0)
-        pending=sum(q.get(k,0) for k in b.PENDING)
+        excluded=w.catalog_excluded(db)
+        deferred=sum(
+            x[0] in excluded for x in db.execute(
+                "SELECT isin FROM queue WHERE status IN ('IDENTITY_READY','PENDING_IDENTITY')"
+            )
+        )
+        pending=sum(q.get(k,0) for k in b.PENDING)-deferred
         quarantined=q.get("QUARANTINED_GEOMETRY",0)
         blocked=sum(v for k,v in q.items() if k.startswith("BLOCKED"))
         running=q.get("RUNNING",0)
@@ -77,14 +121,17 @@ def snapshot(root,now):
         if before[0] in ("NONE","EXHAUSTED"):
             try:seq=r.proof(root,db,meta)
             except (OSError,ValueError,TypeError,KeyError,AttributeError,sqlite3.Error):pass
+        incremental=inc.summary(db,excluded,now,root)
         db.rollback()
     flow=None
     try:
         x=f.ledger(root)
-        if x["completed"]+x["review"]+len(x["pending"])==completed:
-            flow={"completed":x["completed"],"review":x["review"],"pending":len(x["pending"]),
+        if x["completed"]+x["review"]+len(x["pending"])+x["deferred"]+x.get("isolated",0)==completed:
+            flow={"completed":x["completed"],"review":x["review"],"pending":len(x["pending"]),"deferred":x["deferred"],
+                  "isolated":x.get("isolated",0),
+                  "failed_attempts":x.get("failed_attempts",0),
                   "matched_days":x["matched_days"],"network_requests":x["network_requests"],
-                  "archive_bytes":x["archive_bytes"]}
+                  "reserved_failed_requests":x.get("reserved_failed_requests",0),"archive_bytes":x["archive_bytes"]}
     except (OSError,ValueError,TypeError,KeyError,AttributeError,sqlite3.Error):pass
     after=hold_state(root)
     if before!=after:
@@ -92,15 +139,31 @@ def snapshot(root,now):
     kind,started=after
     hold_age=(now-started).total_seconds() if started else 0
     require(hold_age>=0,"HOLD_FUTURE")
-    status=classify(kind,hold_age,blocked,req.get("BLOCKED_SOURCE",0)+req.get("BLOCKED_INTERRUPTED",0),age,running,pending,
-                    flow["pending"] if flow else None,flow is not None)
+    unresolved_blocked=blocked-isolated_price
+    unresolved_requests=(
+        0 if isolated_verified else
+        req.get("BLOCKED_SOURCE",0)
+        +req.get("BLOCKED_INTERRUPTED",0)
+    )
+    status=classify(kind,hold_age,unresolved_blocked,unresolved_requests,age,running,pending+deferred,
+                    flow["pending"]+flow["deferred"] if flow else None,flow is not None)
     if kind in ("NONE","EXHAUSTED") and seq is None and status in ("PENDING","INITIAL_QUEUE_EXHAUSTED"):
         status="CATALOG_PROOF_REVIEW"
-    return {**envelope(now,status),"universe":609,"mapped":600,"missing_mapping":9,
-        "price":{"completed":completed,"quarantined":quarantined,"pending":pending,"running":running,
-            "blocked":blocked,"candidate_days":days,"processed_percent":round(100*(completed+quarantined)/600,4),
+    if status=="PENDING" and (
+        isolated_price or (flow and flow["isolated"])
+    ):
+        status="PENDING_WITH_ISOLATED_ERRORS"
+    if status=="INITIAL_QUEUE_EXHAUSTED" and kind=="NONE":
+        status="INCREMENTAL_ACTIVE"
+    return {**envelope(now,status),"incremental":incremental,"universe":609,"mapped":600,"missing_mapping":9,
+        "price":{"completed":completed,"quarantined":quarantined,"pending":pending,"deferred":deferred,"running":running,
+            "blocked":blocked,
+            "isolated":isolated_price,
+            "unresolved_blocked":unresolved_blocked,
+            "candidate_days":days,
+            "candidate_coverage_percent":round(100*completed/609,4),"processed_percent":round(100*(completed+quarantined)/600,4),
             "requests_total":sum(req.values()),"requests_captured":req.get("CAPTURED",0),"requests_in_flight":req.get("IN_FLIGHT",0)},
-        "flow":flow,"catalog":{"captured_at":meta["catalog_at"],"age_seconds":int(age),
+        "diagnostics":diagnostics,"flow":flow,"catalog_excluded":len(excluded),"catalog":{"captured_at":meta["catalog_at"],"age_seconds":int(age),
             "refresh_sequence_verified":seq,"fresh":age<=w.AGE},"hold":kind}
 def publish(data,target=PUBLIC):
     st=target.lstat()

@@ -1,0 +1,31 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=Portfolio Monitor Control Center
+After=network.target portfolio-control-broker.service portfolio-auth-bridge.service
+Wants=portfolio-control-broker.service portfolio-auth-bridge.service
+[Service]
+User=portfolio-ui
+Group=portfolio-ui
+SupplementaryGroups=portfolio-mcp mofid-browser
+WorkingDirectory=/opt/portfolio-control-center
+EnvironmentFile=/etc/portfolio-control-center/app.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/portfolio-control-center/server.py
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/portfolio-control-center
+TasksMax=96
+MemoryMax=768M
+[Install]
+WantedBy=multi-user.target

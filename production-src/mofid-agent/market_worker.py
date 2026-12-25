@@ -175,6 +175,12 @@ def run():
 
             # Only known scanner diagnostics are logged.
             allowed = (
+                "ATLAS_MAP_INPUT:",
+                "ATLAS_MAP_SOURCE:",
+                "ATLAS_BATCH_INPUT:",
+                "ATLAS_BATCH_COVERAGE:",
+                "COVERAGE_OPTIMIZATION:",
+                "INDEPENDENT_FINANCIAL_DISABLED:",
                 "STANDARD_QUOTE_GATE:",
                 "STANDARD_VALIDATION_SKIP:",
                 "HISTORY_ONLY_SAVED:",
@@ -198,7 +204,7 @@ def run():
 
                 if (
                     line.startswith(allowed)
-                    and len(line) <= 250
+                    and len(line) <= 400
                     and re.fullmatch(
                         r"[A-Za-z0-9_: .-]+",
                         line
@@ -208,6 +214,31 @@ def run():
                     print(line, flush=True)
 
             if process.returncode != 0:
+                # Never publish exception messages, source lines or raw stderr.
+                frames = []
+                for line in stderr.splitlines():
+                    match = re.fullmatch(r'  File "(/opt/mofid-agent/[A-Za-z0-9_]+\.py)", line ([0-9]{1,7})(?:, in [A-Za-z0-9_<>]+)?', line)
+                    if match:
+                        frames.append((os.path.basename(match.group(1)), int(match.group(2))))
+                terminal = stderr.strip().splitlines()[-1:]
+                kind = "UNKNOWN"
+                if terminal:
+                    match = re.match(r'^([A-Za-z_][A-Za-z0-9_.]{0,100})(?::|$)', terminal[0])
+                    if match and match.group(1).split('.')[-1] in {
+                        'RuntimeError', 'ValueError', 'TypeError', 'KeyError',
+                        'IndexError', 'AttributeError', 'NameError', 'UnboundLocalError',
+                        'FileNotFoundError', 'PermissionError', 'OSError', 'TimeoutError',
+                        'JSONDecodeError', 'OperationalError', 'IntegrityError', 'Error',
+                        'ImportError', 'ModuleNotFoundError', 'ZeroDivisionError', 'StopIteration',
+                        'AssertionError', 'OverflowError', 'TargetClosedError'
+                    }:
+                        kind = match.group(1).split('.')[-1]
+                current['scanner_diagnostic'] = {
+                    'returncode': process.returncode, 'exception_type': kind,
+                    'frames': frames[-8:]
+                }
+                log('MARKET_SCANNER_DIAGNOSTIC', **current['scanner_diagnostic'])
+
 
                 reason = classify_scanner_error(
                     stderr
@@ -248,6 +279,15 @@ def run():
 
                     return
 
+                # Only expose exact known terminal exception codes.
+                terminal = stderr.strip().splitlines()[-1:]
+                known = {"RuntimeError: " + code: code for code in (
+                    "MARKET_SOURCE_EMPTY", "NO_ELIGIBLE_BATCH", "NO_ANALYZED_SYMBOLS",
+                    "MARKET_MAP_FAILED", "BATCH_FAILED",
+                    "INSUFFICIENT MARKET DATA", "MARKET MAP NOT VALID"
+                )}
+                if terminal and terminal[0] in known:
+                    raise RuntimeError(known[terminal[0]])
                 raise RuntimeError(
                     "Scanner exit code "
                     + str(process.returncode)
@@ -390,6 +430,7 @@ def run():
                 "stage": "FAILED",
                 "completed_at": now(),
                 "error": type(exc).__name__,
+                "failure_reason": str(exc) if isinstance(exc, RuntimeError) and str(exc) in ("MARKET_SOURCE_EMPTY", "NO_ELIGIBLE_BATCH", "NO_ANALYZED_SYMBOLS", "MARKET_MAP_FAILED", "BATCH_FAILED", "INSUFFICIENT MARKET DATA", "MARKET MAP NOT VALID") else "DETAIL_NOT_EXPOSED",
                 "duration_seconds": round(
                     time.monotonic() - started,
                     2
@@ -406,6 +447,12 @@ def run():
                     if isinstance(exc, RuntimeError)
                     and (
                         str(exc) in (
+                            "MARKET_SOURCE_EMPTY", "NO_ELIGIBLE_BATCH",
+                            "NO_ANALYZED_SYMBOLS",
+                            "MARKET_MAP_FAILED",
+                            "BATCH_FAILED",
+                            "INSUFFICIENT MARKET DATA",
+                            "MARKET MAP NOT VALID",
                             "Report missing",
                             "Run ID missing",
                             "Report was not updated",

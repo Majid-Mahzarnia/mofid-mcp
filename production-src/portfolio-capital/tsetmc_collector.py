@@ -31,7 +31,7 @@ SEEDS={
  t.ISIN:(t.CODE,FM/"instrument.json","fa372b3a5c57f797cb8da6e76630a6623350ea9d413741b80948227caabb06e1")}
 PILOT=("IRO1FOLD0001","IRO1BMLT0001")
 MAX_REQUESTS=6
-MAX_TOTAL_REQUESTS=3000
+MAX_TOTAL_REQUESTS=2999
 MAX_ARCHIVE=1024**3
 MAX_DB=128*1024**2
 AGE=48*3600
@@ -181,19 +181,298 @@ def interrupted(db):
         n=db.execute("UPDATE queue SET status='BLOCKED_INTERRUPTED',reason='PREVIOUS_RUN_INTERRUPTED' WHERE status='RUNNING'").rowcount
         db.execute("UPDATE requests SET status='BLOCKED_INTERRUPTED',reason='PREVIOUS_RUN_INTERRUPTED' WHERE status='IN_FLIGHT'")
     return n
-def gate(db):
+
+
+# ATLAS TSETMC RECOVERY V4
+
+RECOVERABLE_HTTP = {500, 502, 503, 504}
+
+SYMBOL_DATA_REASONS = {
+    "SINGLE_DAY_REPLAY": "single",
+    "DUPLICATE_DATE": "daily",
+    "NO_COMPLETED_TRADES": "daily",
+    "TRADE_VOLUME_CONFLICT": "daily",
+}
+
+def verify_capture(req, isin, code):
+    rid, purpose, ep, started, status, http, pin, size, name, why = req
+
+    require(
+        status == "CAPTURED"
+        and http == 200
+        and why is None
+        and isinstance(pin,str)
+        and re.fullmatch(r"[a-f0-9]{64}",pin)
+        and name == str(rid)+"-"+isin+"-"+purpose+".json"
+        and type(size) is int
+        and 0<size<=t.MAX_BODY,
+        "ISOLATED_CAPTURE_CONTRACT"
+    )
+
+    if purpose=="single":
+        prefix="ClosingPrice/GetClosingPriceDaily/"+code+"/"
+        require(
+            ep.startswith(prefix)
+            and re.fullmatch(r"[0-9]{8}",ep[len(prefix):]),
+            "ISOLATED_SINGLE_ENDPOINT"
+        )
+        day=dt.datetime.strptime(
+            ep[len(prefix):],"%Y%m%d"
+        ).date().isoformat()
+        require(ep==endpoint(code,purpose,day),
+                "ISOLATED_ENDPOINT")
+    else:
+        require(ep==endpoint(code,purpose),
+                "ISOLATED_ENDPOINT")
+
+    raw=read_raw(ROOT/"evidence"/name,pin)
+
+    require(len(raw)==size,"ISOLATED_CAPTURE_SIZE")
+
+    obj=json.loads(raw)
+    require(isinstance(obj,dict),"ISOLATED_CAPTURE_OBJECT")
+
+    return obj
+
+def isolated_http_failures(db):
+    # Compatibility name retained for bootstrap V2.
+    # Includes verified symbol-level data failures.
+
+    accepted=set()
+
+    blocked=db.execute("""
+        SELECT isin,symbol,ins_code,status,reason,
+               identity_sha256
+        FROM queue WHERE status LIKE 'BLOCKED%'
+    """).fetchall()
+
+    failures=db.execute("""
+        SELECT isin,purpose,status,reason,http
+        FROM requests WHERE status!='CAPTURED'
+    """).fetchall()
+
+    failed_by_symbol={}
+
+    for req in failures:
+        i,purpose,status,why,http=req
+
+        require(
+            status=="BLOCKED_SOURCE"
+            and http in RECOVERABLE_HTTP
+            and why=="HTTP_STOP_"+str(http)
+            and purpose in (
+                "identity","daily","adjustments","single"
+            )
+            and i not in failed_by_symbol,
+            "REQUEST_REVIEW_REQUIRED"
+        )
+
+        failed_by_symbol[i]=req
+
+    for item in blocked:
+        i,symbol,code,status,why,identity_pin=item
+
+        require(
+            status=="BLOCKED_SOURCE_REVIEW"
+            and c.code(code)==code,
+            "BLOCKED_QUEUE_REVIEW_REQUIRED"
+        )
+
+        require(not db.execute("""
+            SELECT 1 FROM daily_candidates
+            WHERE isin=? LIMIT 1
+        """,(i,)).fetchone(),
+            "ISOLATED_SYMBOL_HAS_CANDIDATES")
+
+        if i in failed_by_symbol:
+            require(
+                why==failed_by_symbol[i][3],
+                "HTTP_FAILURE_REASON_MISMATCH"
+            )
+            accepted.add(i)
+            continue
+
+        if why=="INFO_IDENTITY_REVIEW":
+            records=db.execute("""
+                SELECT id,purpose,endpoint,started_at,
+                       status,http,sha256,bytes,
+                       evidence_file,reason
+                FROM requests
+                WHERE isin=? ORDER BY id
+            """,(i,)).fetchall()
+
+            require(
+                len(records)==1
+                and records[0][1]=="identity",
+                "IDENTITY_FAILURE_INVENTORY"
+            )
+
+            info=verify_capture(records[0],i,code)
+
+            require(
+                c.confirm(info,{
+                    "isin":i,
+                    "symbol":symbol,
+                    "ins_code":code
+                })!="EXACT_INFO_IDENTITY_MATCH",
+                "IDENTITY_FAILURE_REPLAY"
+            )
+
+            accepted.add(i)
+            continue
+
+        require(
+            why in SYMBOL_DATA_REASONS,
+            "UNCLASSIFIED_SYMBOL_FAILURE"
+        )
+
+        records=db.execute("""
+            SELECT id,purpose,endpoint,started_at,
+                   status,http,sha256,bytes,
+                   evidence_file,reason
+            FROM requests
+            WHERE isin=? ORDER BY id
+        """,(i,)).fetchall()
+
+        captures={}
+        request_dates={}
+
+        for req in records:
+            purpose=req[1]
+            require(purpose not in captures,
+                    "ISOLATED_DUPLICATE_PURPOSE")
+
+            captures[purpose]=verify_capture(req,i,code)
+
+            request_dates[purpose]=ts(
+                req[3]
+            ).astimezone(t.TEHRAN).date()
+
+        expected={"daily"}
+
+        if why=="SINGLE_DAY_REPLAY":
+            expected.update({"adjustments","single"})
+
+        if "identity" in captures:
+            expected.add("identity")
+
+        require(
+            set(captures)==expected,
+            "ISOLATED_REQUEST_INVENTORY"
+        )
+
+        identity={
+            "isin":i,
+            "symbol":symbol,
+            "ins_code":code
+        }
+
+        if "identity" in captures:
+            identity_req=next(
+                x for x in records if x[1]=="identity"
+            )
+
+            require(
+                identity_req[6]==identity_pin,
+                "ISOLATED_IDENTITY_PIN"
+            )
+
+            info=captures["identity"]
+
+        else:
+            require(i in SEEDS,"ISOLATED_SEED_MISSING")
+
+            seed_code,_,seed_pin=SEEDS[i]
+
+            require(
+                code==seed_code and identity_pin==seed_pin,
+                "ISOLATED_SEED_PIN"
+            )
+
+            info=json.loads(read_raw(
+                ROOT/"evidence"/(i+"-identity-seed.json"),
+                seed_pin
+            ))
+
+        require(
+            c.confirm(info,identity)
+            =="EXACT_INFO_IDENTITY_MATCH",
+            "ISOLATED_IDENTITY_REPLAY"
+        )
+
+        today=request_dates["daily"]
+
+        require(
+            len(set(request_dates.values()))==1,
+            "ISOLATED_SESSION_DATE"
+        )
+
+        replay_reason=None
+
+        try:
+            rows,traded,returned=history(
+                captures["daily"],code,today
+            )
+
+            if why=="SINGLE_DAY_REPLAY":
+                adjust(
+                    captures["adjustments"],code,today
+                )
+
+                latest=max(traded)
+
+                single_req=next(
+                    x for x in records if x[1]=="single"
+                )
+
+                require(
+                    single_req[2]==endpoint(
+                        code,"single",latest
+                    ),
+                    "ISOLATED_SINGLE_DATE"
+                )
+
+                require(
+                    row_record(
+                        captures["single"].get(
+                            "closingPriceDaily"
+                        ),
+                        code,today
+                    )==traded[latest],
+                    "SINGLE_DAY_REPLAY"
+                )
+
+        except Exception as exc:
+            replay_reason=reason(exc)
+
+        require(
+            replay_reason==why,
+            "SYMBOL_FAILURE_REPLAY_MISMATCH"
+        )
+
+        accepted.add(i)
+
+    require(
+        set(failed_by_symbol)<=accepted,
+        "UNACCOUNTED_REQUEST_FAILURE"
+    )
+
+    return accepted
+
+
+def gate(db, *, refresh_only=False):
     require(db.execute("PRAGMA quick_check").fetchone()[0]=="ok","SQLITE_INTEGRITY")
     meta=dict(db.execute("SELECT key,value FROM meta"))
     require(meta.get("schema")=="1" and meta.get("initialized")=="1" and meta.get("universe_sha256")==r.UNIVERSE_PIN,"QUEUE_SCHEMA")
-    require(0<=(now()-ts(meta["catalog_at"])).total_seconds()<=AGE,"CATALOG_AGE")
+    catalog_age=(now()-ts(meta["catalog_at"])).total_seconds()
+    require(catalog_age>=0 and (refresh_only or catalog_age<=AGE),"CATALOG_AGE")
     rows=db.execute("SELECT isin,symbol,ins_code,mapping_status,status FROM queue ORDER BY isin").fetchall()
     require(len(rows)==609,"QUEUE_COUNT")
     original=[{"isin":x[0],"symbol":x[1],"status":x[3],"ins_code":x[2],"verified":False} for x in rows]
     require(digest(original)==meta["mapping_sha256"],"MAPPING_CHANGED")
     require(digest([(x[0],x[1]) for x in rows])==r.UNIVERSE_PIN,"UNIVERSE_CHANGED")
     interrupted(db)
-    require(not db.execute("SELECT 1 FROM queue WHERE status LIKE 'BLOCKED%' LIMIT 1").fetchone(),"BLOCKED_QUEUE_REVIEW_REQUIRED")
-    require(not db.execute("SELECT 1 FROM requests WHERE status!='CAPTURED' LIMIT 1").fetchone(),"REQUEST_REVIEW_REQUIRED")
+    isolated_http_failures(db)
     for item in db.execute("SELECT isin,reason,summary_json FROM queue WHERE status='QUARANTINED_GEOMETRY'"):
         i,why,raw=item
         summary=json.loads(raw)
@@ -204,6 +483,21 @@ def gate(db):
             and req is not None and tuple(req)==("CAPTURED",summary["daily_sha256"])
             and not db.execute("SELECT 1 FROM daily_candidates WHERE isin=? LIMIT 1",(i,)).fetchone(),"QUARANTINE_STATE_REVIEW")
     return meta
+
+def catalog_excluded(db):
+    import tsetmc_catalog_refresh as refresh
+    meta = dict(db.execute("SELECT key,value FROM meta"))
+    seq = refresh.proof(ROOT,db,meta)
+    if not seq:
+        return set()
+    receipt,_,_ = r.read(
+        ROOT/refresh.DIR/str(seq)/"receipt.json"
+    )
+    return {
+        x["isin"]
+        for x in receipt["comparison"]["mapped_changes"]
+    }
+
 class Client:
     def __init__(self,db,root):
         self.db=db;self.root=root;self.used=0
@@ -295,18 +589,36 @@ def collect(db,client,row):
 def work(root,pilot):
     require((root/"queue.db").exists(),"QUEUE_MISSING");r.private_dir(root/"evidence")
     with closing(connect(root/"queue.db")) as db:
-        gate(db);client=Client(db,root)
+        gate(db);excluded=catalog_excluded(db);client=Client(db,root)
         if pilot:
             targets=[db.execute("SELECT * FROM queue WHERE isin=?",(i,)).fetchone() for i in PILOT]
             require(all(x is not None and x["status"] in ("IDENTITY_READY","DAILY_CANDIDATES_ONLY") for x in targets),"PILOT_QUEUE_REVIEW")
         else:
-            targets=db.execute("SELECT * FROM queue WHERE status IN ('IDENTITY_READY','PENDING_IDENTITY') ORDER BY CASE status WHEN 'IDENTITY_READY' THEN 0 ELSE 1 END,isin LIMIT 2").fetchall()
+            targets=db.execute("SELECT * FROM queue WHERE status IN ('IDENTITY_READY','PENDING_IDENTITY') ORDER BY CASE status WHEN 'IDENTITY_READY' THEN 0 ELSE 1 END,isin").fetchall()
+            targets=[x for x in targets if x['isin'] not in excluded][:2]
         ok=True
         for row in targets:
-            if row["status"]=="DAILY_CANDIDATES_ONLY":continue
+            if row["status"]=="DAILY_CANDIDATES_ONLY" or row["isin"] in excluded:continue
             needed=3 if row["status"]=="IDENTITY_READY" else 4
             if client.used+needed>MAX_REQUESTS:break
-            if not collect(db,client,row):ok=False;break
+            if not collect(db,client,row):
+                try:
+                    isolated = isolated_http_failures(db)
+                    require(
+                        row["isin"] in isolated,
+                        "UNCLASSIFIED_SYMBOL_FAILURE"
+                    )
+                    print(
+                        "SYMBOL_FAILURE_ISOLATED:",
+                        row["isin"],
+                        flush=True
+                    )
+                    # End this request cycle.
+                    # Never retry the failed symbol automatically.
+                    break
+                except Exception:
+                    ok=False
+                    break
         report={"schema_version":"capital.tsetmc-collector-status.1","generated_at":stamp(),"status":"CANDIDATE_COLLECTION_ONLY" if ok else "SOURCE_REVIEW_REQUIRED",
             "queue_counts":dict(db.execute("SELECT status,COUNT(*) FROM queue GROUP BY status")),"request_counts":dict(db.execute("SELECT status,COUNT(*) FROM requests GROUP BY status")),
             "daily_candidate_rows":db.execute("SELECT COUNT(*) FROM daily_candidates").fetchone()[0],"requests_this_run":client.used,"request_budget":MAX_REQUESTS,
@@ -314,7 +626,7 @@ def work(root,pilot):
             "quarantined":[dict(x) for x in db.execute("SELECT isin,symbol,status,reason FROM queue WHERE status='QUARANTINED_GEOMETRY' ORDER BY isin")],
             "missing_mapping":[dict(x) for x in db.execute("SELECT isin,symbol FROM queue WHERE status='MISSING_MAPPING' ORDER BY isin")],
             "decision":"NO_TRADE","ranking_eligible":False,"raw_basis_verified":False,"production_database_writes":0,"daily_raw_imports":0,
-            "limitations":["Pinned catalog snapshot; no periodic refresh or automated scheduling.","Candidate records only; no independent raw basis or corporate action completeness verification.","Interrupted or failed request blocks subsequent collection; no automatic retry. Captured daily geometry defects quarantine the entire symbol without inserting candidates."]}
+            "limitations":["Pinned catalog snapshot; no periodic refresh or automated scheduling.","Candidate records only; no independent raw basis or corporate action completeness verification.","Verified isolated HTTP 5xx and reproducible symbol-level data failures are excluded without automatic retry; unknown failures stop collection. Captured daily geometry defects quarantine the entire symbol without inserting candidates."]}
         out=root/("status-"+str(time.time_ns())+".json");save_new(out,encoded(report))
         print("TSETMC_COLLECTOR:",json.dumps(report,ensure_ascii=False,indent=2),flush=True)
         if pilot:ok=ok and all(db.execute("SELECT status FROM queue WHERE isin=?",(i,)).fetchone()[0]=="DAILY_CANDIDATES_ONLY" for i in PILOT)

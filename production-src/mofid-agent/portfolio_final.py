@@ -154,6 +154,11 @@ def inspect_reports():
         finally:
             wb.close()
 
+from run_telemetry import Run
+telemetry_dir = Path.home() / "refresh" / "performance"
+telemetry_dir.mkdir(mode=0o700, exist_ok=True)
+run = Run(telemetry_dir, os.environ.get("ATLAS_RUN_ID"))
+run.sample(0, 1)
 success = False
 
 with tempfile.TemporaryDirectory(
@@ -321,6 +326,14 @@ with tempfile.TemporaryDirectory(
             print("PORTFOLIO EXPORT: PASS")
 
             success = True
+            run.sample(1, 1)
+
+            # Read options via confirmed route in existing context; never authenticate.
+            try:
+                from options_context_provider import capture_context
+                capture_context(context, Path.home() / "refresh", owner=os.geteuid(), page=page)
+            except Exception as exc:
+                print("OPTIONS STATUS ERROR:", type(exc).__name__)
 
         except Exception as exc:
 
@@ -337,6 +350,7 @@ with tempfile.TemporaryDirectory(
 
 inspect_reports()
 
+run.sample(int(success), 1, "COMPLETED" if success else "FAILED")
 if not success:
     raise SystemExit(1)
 

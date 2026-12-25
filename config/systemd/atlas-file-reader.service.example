@@ -1,0 +1,33 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS non-privileged file content reader
+Requires=atlas-file-reader.socket
+After=atlas-file-reader.socket
+[Service]
+Type=simple
+User=atlas-file-reader
+Group=atlas-file-reader
+ExecStart=/usr/bin/python3 -I -B /opt/atlas-file-discovery/reader-launch.py
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=no
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+InaccessiblePaths=-/root -/home/mofid-agent -/etc/shadow -/etc/gshadow -/etc/credstore -/etc/credstore.encrypted -/etc/ssl/private -/etc/ssh -/etc/portfolio-control-center -/etc/atlas-admin-v4 -/etc/atlas-file-discovery -/var/lib/atlas-admin-v4-updater -/var/lib/atlas-admin -/var/lib/atlas-admin-v4 -/var/lib/private -/var/lib/portfolio-control-center -/var/lib/portfolio-auth -/var/lib/mofid -/var/lib/docker -/run/portfolio-control-broker
+UMask=0077
+MemoryMax=96M
+TasksMax=8
+Restart=on-failure
+RestartSec=2

@@ -18,7 +18,7 @@ def test_connection() -> dict:
     return {
         "status": "OK",
         "server": "agent",
-        "version": "2.0.0-rc.2",
+        "version": "2.0.0-rc.1",
         "time": datetime.now(timezone.utc).isoformat()
     }
 
@@ -206,6 +206,42 @@ register_operational_tools(
     mcp, browser_request, load_snapshot, audited
 )
 
+
+# ATLAS_CAPITAL_MCP_EXTENSION_V1
+from capital_tools import register_capital_tools
+from operational import analyze_portfolio
+
+register_capital_tools(mcp, browser_request, audited, analyze_portfolio)
+
+
+from admin_tools import register_admin_tools
+register_admin_tools(mcp, audited)
+
+
+from admin_v2 import register_admin_v2
+register_admin_v2(mcp, audited)
+
+
+# PORTFOLIO_MONTHLY_FINANCIAL_V11
+from monthly_financial import (
+    get_monthly_financial_report as build_monthly_report
+)
+
+@mcp.tool()
+@audited
+def get_monthly_financial_report(year: int, month: int) -> dict:
+    """Read monthly financial observations by Persian calendar year
+    and month. Returns IRR and toman, coverage and validation warnings.
+    No trading actions or database writes are performed.
+    """
+    return build_monthly_report(year, month)
+
+
+from intelligence_read import register_intelligence
+register_intelligence(mcp)
+
+from atlas_desk_client import register_desk
+register_desk(mcp,audited)
 
 if __name__ == "__main__":
     mcp.run(transport="streamable-http")

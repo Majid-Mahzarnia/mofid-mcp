@@ -22,13 +22,13 @@ import discovery as d
 
 VERSION="0.2.1-statement-pilot"
 TEHRAN=ZoneInfo("Asia/Tehran")
-# Title eligibility remains explicitly scoped to 1405; publication-date parsing is independent.
+# Title eligibility follows the current and preceding verified Solar Hijri years.
 DIGITS=str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩","01234567890123456789")
 MAX_BYTES=16*1024*1024
 MAX_CELLS=60000
 MAX_REQUESTS=8 # Includes at most one validated redirect per report
 MIN_INTERVAL=5
-TITLE=re.compile(r"اطلاعات و صورت های مالی(?: میان دوره ای| میاندوره ای| سالانه)?(?: (?P<consolidated>تلفیقی))? دوره (?P<months>3|6|9|12) ماهه منتهی به (?P<end>1405/\d{2}/\d{2}) \((?P<audit>حسابرسی شده|حسابرسی نشده)\)(?: ?(?P<revision>\(اصلاحیه\)))?\Z")
+TITLE=re.compile(r"اطلاعات و صورت های مالی(?: میان دوره ای| میاندوره ای| سالانه)?(?: (?P<consolidated>تلفیقی))? دوره (?P<months>3|6|9|12) ماهه منتهی به (?P<end>\d{4}/\d{2}/\d{2}) \((?P<audit>حسابرسی شده|حسابرسی نشده)\)(?: ?(?P<revision>\(اصلاحیه\)))?\Z")
 def clean(s):
     if not isinstance(s,str):return ""
     return " ".join(s.translate(DIGITS).replace("ي","ی").replace("ك","ک").replace("\u200c"," ").split())
@@ -63,6 +63,14 @@ def shamsi(s):
     date=SHAMSI_FIRST_DAY+dt.timedelta(days=year_days+month_days+day-1)
     try:return dt.datetime.combine(date,dt.time(*map(int,m.groups()[3:])) if m.group(4) else dt.time(),TEHRAN)
     except ValueError:return None
+def current_shamsi_year(day):
+    year=day.year-621
+    start=shamsi(f"{year:04d}/01/01")
+    if start is None:raise d.Stop("CALENDAR_YEAR_REVIEW")
+    if day<start.date():year-=1
+    if not SHAMSI_FIRST_YEAR<=year<=SHAMSI_LAST_YEAR:raise d.Stop("CALENDAR_YEAR_REVIEW")
+    return year
+
 def cutoff(now):
     x=now.astimezone(TEHRAN).date()
     y,m=divmod(x.year*12+x.month-7,12)
@@ -73,6 +81,8 @@ def candidate(x,symbol,now):
     # Whole-title match: any extra subsidiary name or unrecognized suffix is rejected.
     m=TITLE.fullmatch(title)
     if not m:return None,"TITLE_SCOPE_UNVERIFIED"
+    current=current_shamsi_year(now.astimezone(TEHRAN).date())
+    if int(m["end"][:4]) not in (current-1,current):return None,"TITLE_YEAR_OUTSIDE_SCOPE"
     if x.get("IsEstimate") is not False:return None,"ESTIMATE_OR_UNKNOWN"
     published=shamsi(x.get("PublishDateTime"))
     end=shamsi(m["end"])

@@ -1,0 +1,3 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Timer]
+OnActiveSec=15s

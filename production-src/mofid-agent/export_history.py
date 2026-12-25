@@ -324,6 +324,11 @@ def export_history(page, category, path):
 
     print("HISTORY EXPORT: PASS")
 
+from run_telemetry import Run
+telemetry_dir = Path.home() / "refresh" / "performance"
+telemetry_dir.mkdir(mode=0o700, exist_ok=True)
+run = Run(telemetry_dir, os.environ.get("ATLAS_RUN_ID"), engine="History Export")
+run.sample(0, 2)
 results = {}
 
 with tempfile.TemporaryDirectory(
@@ -370,6 +375,7 @@ with tempfile.TemporaryDirectory(
                     )
 
                     results[category] = True
+                    run.sample(sum(results.values()), 2)
 
                 except Exception as exc:
 
@@ -397,6 +403,7 @@ for category, result in results.items():
         "PASS" if result else "FAIL"
     )
 
+run.sample(sum(results.values()), 2, "COMPLETED" if len(results)==2 and all(results.values()) else "FAILED")
 if len(results) != 2 or not all(results.values()):
     raise SystemExit(1)
 

@@ -1,0 +1,3 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Service]
+ExecStartPost=-/opt/mofid-agent/venv/bin/python /opt/mofid-agent/monthly_evidence_export.py

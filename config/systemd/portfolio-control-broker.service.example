@@ -1,0 +1,28 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=Portfolio Control Center Restricted Systemd and Credentials Broker
+[Service]
+User=root
+Group=root
+WorkingDirectory=/opt/portfolio-control-center
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/portfolio-control-center/broker.py
+RuntimeDirectory=portfolio-control-broker
+RuntimeDirectoryMode=0755
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/run/portfolio-control-broker /etc/credstore.encrypted /etc/systemd/system /var/backups/portfolio-control-center -/root/.config/tunnel-client
+MemoryMax=256M
+TasksMax=32
+[Install]
+WantedBy=multi-user.target

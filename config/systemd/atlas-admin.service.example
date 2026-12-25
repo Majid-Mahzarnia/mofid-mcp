@@ -1,0 +1,34 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS Restricted Administration Broker
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -B /opt/atlas-admin/broker.py
+RuntimeDirectory=atlas-admin
+RuntimeDirectoryMode=0755
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/run/atlas-admin /var/lib/atlas-admin /var/lib/portfolio-capital-audit/tsetmc-collector-v1/code
+InaccessiblePaths=-/etc/credstore.encrypted
+InaccessiblePaths=-/etc/portfolio-control-center
+InaccessiblePaths=-/run/portfolio-control-broker
+MemoryMax=128M
+TasksMax=16
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS read-only options status publication
+[Service]
+Type=oneshot
+User=root
+UMask=0027
+ExecStart=/usr/bin/python3 -EsB /opt/atlas-desk/options_publish.py
+ProtectSystem=strict
+ReadWritePaths=/var/lib/atlas-desk-input
+ProtectHome=read-only
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+PrivateTmp=yes
+TimeoutStartSec=30

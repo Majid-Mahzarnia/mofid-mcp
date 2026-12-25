@@ -1,0 +1,4 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Service]
+ExecStart=
+ExecStart=/usr/bin/python3 -B /opt/portfolio-codal-collector/worker.py --map /opt/portfolio-codal-collector/market-map.json --state-dir /var/lib/portfolio-codal-collector --scheduled --budget 6 --revisit-completed

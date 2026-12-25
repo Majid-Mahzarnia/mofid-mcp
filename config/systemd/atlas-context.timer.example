@@ -1,0 +1,8 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS context refresh
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=10min
+[Install]
+WantedBy=timers.target

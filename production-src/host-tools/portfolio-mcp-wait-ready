@@ -1,0 +1,53 @@
+#!/bin/bash
+
+set -u
+
+for attempt in $(seq 1 60); do
+
+    RESPONSE="$(curl \
+        --noproxy '*' \
+        --max-time 3 \
+        --fail \
+        --silent \
+        -X POST \
+        http://127.0.0.1:8000/mcp \
+        -H 'Content-Type: application/json' \
+        -H 'Accept: application/json, text/event-stream' \
+        -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
+        2>/dev/null || true)"
+
+    if printf '%s' "$RESPONSE" | python3 -c '
+import json
+import sys
+
+try:
+    result = json.load(sys.stdin)
+    tools = result.get("result", {}).get("tools", [])
+    names = {tool["name"] for tool in tools}
+
+    required = {
+        "test_connection",
+        "get_mofid_report",
+        "request_mofid_login",
+        "get_mofid_auth_status"
+    }
+
+    sys.exit(0 if required.issubset(names) else 1)
+
+except Exception:
+    sys.exit(1)
+'; then
+
+        echo "PASS: MCP server ready"
+        exit 0
+
+    fi
+
+    echo "Waiting for MCP readiness: $attempt/60"
+
+    sleep 2
+
+done
+
+echo "FAIL: MCP readiness timeout"
+exit 1

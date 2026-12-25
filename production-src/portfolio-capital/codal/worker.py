@@ -25,6 +25,100 @@ SCHEDULED_DB_BYTES=128*1024*1024
 SCHEDULED_MAX_RUNS=600
 def require(ok,reason):
     if not ok:raise d.Stop(reason)
+
+RECOVERABLE_NETWORK_FAILURES = {
+    "NETWORK_URLError",
+    "NETWORK_TimeoutError",
+    "HTTP_500",
+    "HTTP_502",
+    "HTTP_503",
+    "HTTP_504",
+}
+
+def isolated_network_failures(db):
+    isolated = []
+
+    rows = db.execute("""
+        SELECT isin, last_error
+        FROM queue
+        WHERE status LIKE 'BLOCKED%'
+    """).fetchall()
+
+    for isin, reason in rows:
+        require(
+            (
+                reason in RECOVERABLE_NETWORK_FAILURES
+                or reason=="SYMBOL_MISMATCH"
+            ),
+            "BLOCKED_QUEUE_REVIEW_REQUIRED"
+        )
+
+        run = db.execute("""
+            SELECT id, status, reason, ended_at
+            FROM runs
+            WHERE isin=?
+            ORDER BY id DESC LIMIT 1
+        """, (isin,)).fetchone()
+
+        require(
+            run is not None
+            and run[1] == "BLOCKED_SOURCE_REVIEW"
+            and run[2] == reason
+            and run[3] is not None,
+            "ISOLATION_RUN_EVIDENCE"
+        )
+
+        requests = db.execute("""
+            SELECT status, evidence_json
+            FROM requests
+            WHERE run_id=?
+            ORDER BY seq
+        """, (run[0],)).fetchall()
+
+        require(
+            bool(requests)
+            and requests[-1][0] == "STOPPED"
+            and all(
+                r[0] == "COMMITTED"
+                for r in requests[:-1]
+            ),
+            "ISOLATION_REQUEST_EVIDENCE"
+        )
+
+        evidence = json.loads(requests[-1][1])
+
+        require(
+            evidence.get("reason") == reason,
+            "ISOLATION_REASON_MISMATCH"
+        )
+
+        isolated.append(isin)
+
+    return isolated
+
+def scheduled_network_gate(db):
+    isolated=isolated_network_failures(db)
+    require(not db.execute("SELECT 1 FROM requests WHERE status='IN_FLIGHT' LIMIT 1").fetchone(),"IN_FLIGHT_REQUEST_REVIEW")
+    return isolated
+
+def network_cooldown(db,now):
+    recent=db.execute("SELECT status,reason,ended_at FROM runs ORDER BY id DESC LIMIT 3").fetchall()
+    if len(recent)!=3 or not all(status=="BLOCKED_SOURCE_REVIEW" and reason in RECOVERABLE_NETWORK_FAILURES for status,reason,_ in recent):return False
+    end=dt.datetime.fromisoformat(recent[0][2]);require(end.tzinfo is not None and end<=now,"NETWORK_COOLDOWN_TIMESTAMP")
+    return (now-end).total_seconds()<1800
+
+def select_retry(db,now,isolated):
+    candidates=[]
+    for isin in isolated:
+        row=db.execute("SELECT last_error FROM queue WHERE isin=?",(isin,)).fetchone()
+        if row[0] not in RECOVERABLE_NETWORK_FAILURES:continue
+        ended=db.execute("SELECT ended_at FROM runs WHERE isin=? ORDER BY id DESC LIMIT 1",(isin,)).fetchone()[0]
+        end=dt.datetime.fromisoformat(ended);require(end.tzinfo is not None and end<=now,"RETRY_TIMESTAMP")
+        recent=db.execute("SELECT reason FROM runs WHERE isin=? AND status='BLOCKED_SOURCE_REVIEW' AND ended_at>=?",(isin,(now-dt.timedelta(days=7)).isoformat())).fetchall()
+        delay=7*86400 if sum(x[0] in RECOVERABLE_NETWORK_FAILURES for x in recent)>=2 else 86400
+        if (now-end).total_seconds()>=delay:candidates.append((end,isin))
+    return (min(candidates)[1],) if candidates else None
+
 def open_db(path,queue,map_hash,now,scheduled=False):
     if not path.exists():
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600);os.close(fd)
@@ -72,6 +166,10 @@ def finish(db,rid,isin,status,reason):
     with db:
         db.execute("UPDATE runs SET ended_at=?,status=?,reason=? WHERE id=?",(dt.datetime.now(dt.timezone.utc).isoformat(),status,reason,rid))
         db.execute("UPDATE queue SET status=?,last_error=? WHERE isin=?",(status,reason,isin))
+def rolling_run_count(db,now):
+    cutoff=(now-dt.timedelta(days=3)).isoformat()
+    return db.execute("SELECT COUNT(*) FROM runs WHERE started_at>=?",(cutoff,)).fetchone()[0]
+
 def select_revisit(db,now):
     """Oldest successfully checked issuer, only after the initial pending queue."""
     candidates=[]
@@ -84,7 +182,8 @@ def select_revisit(db,now):
         require(stamp.tzinfo is not None and stamp<=now,"REVISIT_TIMESTAMP")
         if (now-stamp).total_seconds()>=3*86400:candidates.append((stamp,isin))
     return (min(candidates)[1],) if candidates else None
-def run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=False):
+import collector_run as telemetry
+def _run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=False):
     require(not revisit_completed or scheduled,"REVISIT_REQUIRES_SCHEDULER")
     require(1<=budget<=MAX_REQUESTS,"REQUEST_BUDGET")
     require(out.is_dir() and not out.is_symlink() and out.stat().st_uid==os.geteuid() and not out.stat().st_mode&0o077,"STATE_DIRECTORY_UNSAFE")
@@ -100,17 +199,23 @@ def run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=Fa
                 size=db.execute("PRAGMA page_size").fetchone()[0]
                 require(db.execute("PRAGMA page_count").fetchone()[0]<=SCHEDULED_DB_BYTES//size,"DATABASE_BUDGET")
                 db.execute("PRAGMA max_page_count="+str(SCHEDULED_DB_BYTES//size))
-                require(db.execute("SELECT COUNT(*) FROM runs").fetchone()[0]<SCHEDULED_MAX_RUNS,"RUN_BUDGET_REVIEW_REQUIRED")
+                require(rolling_run_count(db,now)<SCHEDULED_MAX_RUNS,"ROLLING_RUN_BUDGET_REVIEW_REQUIRED")
             require(db.execute("PRAGMA quick_check").fetchall()==[("ok",)],"SQLITE_PRECHECK")
             # An interrupted in-flight attempt is not automatically repeated.
             interrupted=db.execute("SELECT id,isin FROM runs WHERE status='RUNNING'").fetchall()
             if interrupted:
                 for rid,target in interrupted:finish(db,rid,target,"BLOCKED_INTERRUPTED","PREVIOUS_RUN_INTERRUPTED_REVIEW_REQUIRED")
                 raise d.Stop("INTERRUPTED_RUN_REVIEW_REQUIRED")
-            require(not db.execute("SELECT 1 FROM queue WHERE status LIKE 'BLOCKED%' LIMIT 1").fetchone(),"BLOCKED_QUEUE_REVIEW_REQUIRED")
+            if scheduled:
+                isolated = scheduled_network_gate(db)
+                print("ISOLATED_NETWORK_SYMBOLS:", len(isolated), flush=True)
+                if network_cooldown(db,now):
+                    print("SCHEDULER_WAIT_NETWORK_COOLDOWN",flush=True);return 0
+            else:
+                require(not db.execute("SELECT 1 FROM queue WHERE status LIKE 'BLOCKED%' LIMIT 1").fetchone(),"BLOCKED_QUEUE_REVIEW_REQUIRED")
             if scheduled:
                 iran_date=now.astimezone(s.TEHRAN).date()
-                require(dt.date(2026,3,21)<=iran_date<dt.date(2027,3,21),"CALENDAR_YEAR_REVIEW")
+                require(s.SHAMSI_FIRST_YEAR<=s.current_shamsi_year(iran_date)<=s.SHAMSI_LAST_YEAR,"CALENDAR_YEAR_REVIEW")
                 meta=dict(db.execute("SELECT key,value FROM meta"))
                 require(meta["as_of_iran_date"]<=iran_date.isoformat(),"CLOCK_ROLLBACK")
                 # Expired observations are excluded from active candidates. Keep audit history,
@@ -129,6 +234,8 @@ def run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=Fa
                 # This avoids endlessly replaying the first six pages of a busy issuer.
                 target=db.execute("SELECT isin FROM queue WHERE status='PENDING' ORDER BY priority,isin LIMIT 1").fetchone()
                 if not target and revisit_completed:
+                    target=select_retry(db,now,isolated)
+                if not target and revisit_completed:
                     target=select_revisit(db,now)
                 if not target:
                     print("SCHEDULER_IDLE: NO_PENDING_OR_DUE_ISSUER; NO_TRADE" if revisit_completed else "SCHEDULER_IDLE: NO_PENDING_ISSUER; NO_TRADE",flush=True)
@@ -137,7 +244,8 @@ def run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=Fa
             selected=db.execute("SELECT symbol,issuer,status FROM queue WHERE isin=?",(isin,)).fetchone()
             require(selected is not None,"ISSUER_NOT_QUEUED")
             symbol,issuer,previous=selected
-            require(previous in ("PENDING","BUDGET_CHECKPOINT","BOUNDARY_RECHECK_PASS","EMPTY_HEAD_RECHECK_PASS"),"QUEUE_STATE_REVIEW")
+            retry=(scheduled and previous=="BLOCKED_SOURCE_REVIEW" and isin in isolated and db.execute("SELECT last_error FROM queue WHERE isin=?",(isin,)).fetchone()[0] in RECOVERABLE_NETWORK_FAILURES)
+            require(retry or previous in ("PENDING","BUDGET_CHECKPOINT","BOUNDARY_RECHECK_PASS","EMPTY_HEAD_RECHECK_PASS"),"QUEUE_STATE_REVIEW")
             before=db.execute("SELECT COUNT(*) FROM versions").fetchone()[0]
             with db:
                 rid=db.execute("INSERT INTO runs(isin,started_at,status,request_budget) VALUES(?,?,?,?)",(isin,now.isoformat(),"RUNNING",budget)).lastrowid
@@ -168,6 +276,7 @@ def run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=Fa
                         for rec in info["records"]:
                             new_versions+=db.execute("INSERT OR IGNORE INTO versions VALUES(?,?,?,?,?,?)",(isin,rec["tracing_no"],rec["source_sha256"],rec["publication_at"],rec["status"],n.dump_key(rec))).rowcount
                             db.execute("INSERT INTO sightings VALUES(?,?,?,?,?)",(rid,seq,isin,rec["tracing_no"],rec["source_sha256"]))
+                    telemetry.progress()
                     pages.append(summary)
                     print("WORKER_PAGE:",json.dumps({"run":rid,"symbol":symbol,**summary},ensure_ascii=False),flush=True)
                     if purpose=="HEAD_RECHECK":
@@ -182,6 +291,7 @@ def run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=Fa
                         boundary="OBSERVED_LAST_PAGE"
 
                 except d.Stop as ex:
+                    telemetry.failure()
                     reason=str(ex);status="BLOCKED_SOURCE_REVIEW"
                     with db:db.execute("UPDATE requests SET status='STOPPED',evidence_json=COALESCE(evidence_json,?) WHERE run_id=? AND seq=?",(n.dump_key({"reason":reason}),rid,seq))
                     break
@@ -201,9 +311,15 @@ def run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=Fa
             d.write_new(out/("worker-run-%06d.json"%rid),summary)
             print(json.dumps(summary,ensure_ascii=False))
             print("SQLITE_INTEGRITY: PASS",counts)
+            if scheduled and reason and (reason in RECOVERABLE_NETWORK_FAILURES or reason=="SYMBOL_MISMATCH"):
+                require(isin in isolated_network_failures(db),"ISOLATION_POSTCHECK")
+                return 0
             return 2 if reason else 0
         finally:db.close()
     finally:os.close(lockfd)
+def run(map_path,out,isin,budget,client,now,scheduled=False,revisit_completed=False):
+    return telemetry.invoke(out,"CODAL",lambda:_run(map_path,out,isin,budget,client,now,scheduled,revisit_completed))
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--map",type=Path,required=True);p.add_argument("--state-dir",type=Path,required=True)

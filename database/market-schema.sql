@@ -461,3 +461,11 @@ CREATE TABLE trade_level_history (
     payload_json TEXT NOT NULL,
     PRIMARY KEY (run_id, isin, horizon)
 );
+
+CREATE TABLE history_retry_state (
+                isin TEXT PRIMARY KEY,
+                trade_date TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                attempted_epoch REAL NOT NULL,
+                retry_after_epoch REAL NOT NULL
+            );

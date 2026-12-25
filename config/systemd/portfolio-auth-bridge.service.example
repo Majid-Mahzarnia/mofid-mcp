@@ -1,0 +1,30 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=Private Mofid OTP Bridge for Control Center
+After=mofid-browser.service
+[Service]
+User=mofid-auth-web
+Group=portfolio-ui
+SupplementaryGroups=mofid-auth-ipc
+WorkingDirectory=/opt/portfolio-control-center
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/portfolio-control-center/bridge.py
+RuntimeDirectory=portfolio-auth-bridge
+RuntimeDirectoryMode=0750
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/run/portfolio-auth-bridge
+MemoryMax=64M
+TasksMax=16
+[Install]
+WantedBy=multi-user.target

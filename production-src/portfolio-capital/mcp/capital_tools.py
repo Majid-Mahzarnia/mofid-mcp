@@ -283,13 +283,18 @@ def tsetmc_progress_view(d,now):
     check(generated<=now and expires-generated==dt.timedelta(seconds=180))
     if now>expires:return {**safe,"status":"STALE"}
     status=d["status"]
-    check(status in ("UNAVAILABLE","SNAPSHOT_TRANSITION","BLOCKED_REVIEW","CATALOG_STALE","RUNNING_OR_INTERRUPTED","HOLD_REVIEW_REQUIRED","TRANSITION_REVIEW","FLOW_LEDGER_REVIEW","INITIAL_QUEUE_EXHAUSTED","STATE_REVIEW","PENDING","CATALOG_PROOF_REVIEW"))
+    check(status in ("UNAVAILABLE","SNAPSHOT_TRANSITION","BLOCKED_REVIEW","CATALOG_STALE","RUNNING_OR_INTERRUPTED","HOLD_REVIEW_REQUIRED","TRANSITION_REVIEW","FLOW_LEDGER_REVIEW","INITIAL_QUEUE_EXHAUSTED","STATE_REVIEW","PENDING","CATALOG_PROOF_REVIEW","PENDING_WITH_ISOLATED_ERRORS","INCREMENTAL_ACTIVE"))
     out={**safe,"status":status,"generated_at":generated.isoformat(),"expires_at":expires.isoformat()}
     if status in ("UNAVAILABLE","SNAPSHOT_TRANSITION"):return out
     check(count(d["universe"],609)==609 and count(d["mapped"],600)==600 and count(d["missing_mapping"],9)==9)
     p=d["price"]
     price={k:count(p[k],600) for k in ("completed","quarantined","pending","running","blocked")}
+    price["deferred"]=count(p.get("deferred",0),600)
     check(sum(price.values())==600 and price["running"]<=1)
+    price["isolated"]=count(p.get("isolated",0),price["blocked"])
+    price["unresolved_blocked"]=price["blocked"]-price["isolated"]
+    check(p.get("unresolved_blocked",price["unresolved_blocked"])==price["unresolved_blocked"])
+    price["candidate_coverage_percent"]=round(100*price["completed"]/609,4)
     price["candidate_days"]=count(p["candidate_days"],600*190)
     check(price["candidate_days"]<=price["completed"]*190)
     for k in ("requests_total","requests_captured","requests_in_flight"):price[k]=count(p[k],3000)
@@ -300,18 +305,33 @@ def tsetmc_progress_view(d,now):
     flow=None
     if d["flow"] is not None:
         f=d["flow"];flow={k:count(f[k],600) for k in ("completed","review","pending")}
+        flow["deferred"]=count(f.get("deferred",0),600)
+        flow["isolated"]=count(f.get("isolated",0),600)
         check(sum(flow.values())==price["completed"] and flow["completed"]>=3)
+        flow["reserved_failed_requests"]=count(f.get("reserved_failed_requests",0),1200)
+        flow["failed_attempts"]=count(f.get("failed_attempts",flow["reserved_failed_requests"]//2),600)
+        check(flow["reserved_failed_requests"]==2*flow["failed_attempts"])
+        check(flow["isolated"]<=flow["failed_attempts"])
         flow["matched_days"]=count(f["matched_days"],600*190)
         check(flow["matched_days"]<=(flow["completed"]+flow["review"])*190)
         flow["network_requests"]=count(f["network_requests"],1200)
         check(flow["network_requests"]==2*(flow["completed"]+flow["review"]-3))
+        check(flow["network_requests"]+flow["reserved_failed_requests"]<=1200)
         flow["archive_bytes"]=count(f["archive_bytes"],6*1024**3)
     c=d["catalog"];captured=ts(c["captured_at"]);age=(generated-captured).total_seconds()
     check(age>=0 and count(c["age_seconds"],10**10)==int(age) and type(c["fresh"]) is bool and c["fresh"]==(age<=172800))
     seq=c["refresh_sequence_verified"]
-    if seq is not None:count(seq,8)
+    if seq is not None:count(seq,3650)
     hold=d["hold"];check(hold in ("NONE","RUN_OR_INTERRUPTION","EXHAUSTED","REVIEW"))
-    return {**out,"universe":609,"mapped":600,"missing_mapping":9,"price":price,"flow":flow,
+    incremental=None
+    if d.get("incremental") is not None:
+        z=d["incremental"]
+        check(z["enabled"] is True and z["status"]=="RESEARCH_ONLY" and z["decision"]=="NO_TRADE" and z["ranking_eligible"] is False and z["interval_days"]==7)
+        incremental={k:count(z[k],609) for k in ("eligible","due","captured","flow_review","source_review","network_deferred","running","recovered_initial_http","recovered_missing_mapping")}
+        check(incremental["due"]<=incremental["eligible"] and incremental["flow_review"]<=incremental["captured"] and incremental["running"]<=1 and incremental["recovered_initial_http"]+incremental["recovered_missing_mapping"]<=incremental["captured"])
+        incremental.update({"enabled":True,"status":"RESEARCH_ONLY","interval_days":7,"decision":"NO_TRADE","ranking_eligible":False,"attempts":count(z["attempts"],100000),"requests":count(z["requests"],600000),"candidate_days":count(z["candidate_days"],10000000),"archive_bytes":count(z["archive_bytes"],4*1024**3)})
+        check(incremental["requests"]<=6*incremental["attempts"])
+    return {**out,"universe":609,"mapped":600,"missing_mapping":9,"price":price,"flow":flow,"incremental":incremental,
         "catalog":{"captured_at":captured.isoformat(),"age_seconds":int(age),"refresh_sequence_verified":seq,"fresh":c["fresh"]},"hold":hold}
 
 def read_tsetmc_progress(path=None,now=None,required_uid=0):
@@ -332,6 +352,219 @@ def read_tsetmc_progress(path=None,now=None,required_uid=0):
         return tsetmc_progress_view(json.loads(raw),now or dt.datetime.now(dt.timezone.utc))
     except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):return unavailable
 
+
+def read_codal_progress():
+    import pwd
+
+    path=Path("/var/lib/portfolio-codal-public/latest.json")
+
+    safe={
+        "schema_version":"capital.codal.progress.1",
+        "status":"UNAVAILABLE",
+        "decision":"NO_TRADE",
+        "ranking_eligible":False,
+        "complete_six_month_coverage":False,
+        "financial_values_verified":False,
+        "trade_actions_available":False,
+    }
+
+    def check(ok):
+        if not ok:
+            raise ValueError("INVALID_CODAL_PROGRESS")
+
+    def count(x,limit=10000000):
+        check(type(x) is int and 0<=x<=limit)
+        return x
+
+    def timestamp(x):
+        v=dt.datetime.fromisoformat(x)
+        check(v.tzinfo is not None)
+        return v
+
+    try:
+        uid=pwd.getpwnam("portfolio-codal").pw_uid
+
+        st=path.parent.lstat()
+
+        check(stat.S_ISDIR(st.st_mode))
+        check(st.st_uid==uid and not st.st_mode&0o022)
+
+        fd=os.open(
+            path,
+            os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
+        )
+
+        with os.fdopen(fd,"rb") as f:
+            st=os.fstat(f.fileno())
+            check(stat.S_ISREG(st.st_mode))
+            check(st.st_uid==uid and not st.st_mode&0o022)
+            check(0<st.st_size<=16384)
+            raw=f.read(16385)
+
+        check(len(raw)<=16384)
+
+        d=json.loads(raw)
+
+        for k in (
+            "schema_version",
+            "decision",
+            "ranking_eligible",
+            "complete_six_month_coverage",
+            "financial_values_verified",
+            "trade_actions_available"
+        ):
+            if type(safe[k]) is bool:
+                check(d[k] is safe[k])
+            else:
+                check(d[k]==safe[k])
+
+        generated=timestamp(d["generated_at"])
+        now=dt.datetime.now(dt.timezone.utc)
+        age=(now-generated).total_seconds()
+
+        check(age>=0)
+
+        if age>180:
+            return {**safe,"status":"STALE"}
+
+        status=d["status"]
+
+        check(status in (
+            "UNAVAILABLE",
+            "BLOCKED_REVIEW",
+            "MAP_STALE",
+            "RUNNING",
+            "PENDING",
+            "BUDGET_REVIEW",
+            "FIRST_PASS_IDLE",
+            "PENDING_WITH_ISOLATED_ERRORS"
+        ))
+
+        out={
+            **safe,
+            "status":status,
+            "generated_at":generated.isoformat(),
+            "age_seconds":int(age)
+        }
+
+        if status=="UNAVAILABLE":
+            return out
+
+        if "expires_at" in d:
+            expires=timestamp(d["expires_at"])
+            check(expires-generated==dt.timedelta(seconds=180))
+            check(now<=expires)
+
+        total=count(d["queue_total"],10000)
+        check(total>0)
+
+        keys=(
+            "boundary_checked",
+            "pending",
+            "running",
+            "blocked",
+            "budget_review"
+        )
+
+        for k in keys:
+            out[k]=count(d[k],total)
+
+        check(sum(out[k] for k in keys)==total)
+        check(out["running"]<=1)
+
+        out["queue_total"]=total
+
+        out["isolated"]=count(
+            d.get("isolated",0),out["blocked"]
+        )
+
+        out["unresolved_blocked"]=(
+            out["blocked"]-out["isolated"]
+        )
+
+        check(d.get(
+            "unresolved_blocked",
+            out["unresolved_blocked"]
+        )==out["unresolved_blocked"])
+
+        if status=="PENDING_WITH_ISOLATED_ERRORS":
+            check(out["isolated"]>0)
+            check(out["unresolved_blocked"]==0)
+            check(out["pending"]>0)
+
+        out["progress_percent"]=round(
+            100*out["boundary_checked"]/total,4
+        )
+
+        for k in (
+            "runs",
+            "requests_total",
+            "requests_committed",
+            "requests_stopped",
+            "requests_in_flight",
+            "versions",
+            "active_versions_at_stored_cutoff",
+            "sightings"
+        ):
+            out[k]=count(d[k])
+
+        check(
+            out["requests_committed"]
+            +out["requests_stopped"]
+            +out["requests_in_flight"]
+            ==out["requests_total"]
+        )
+
+        check(out["requests_in_flight"]<=1)
+
+        check(
+            out["active_versions_at_stored_cutoff"]
+            <=out["versions"]
+        )
+
+        check(d["identity_map_status"] in ("FRESH","STALE"))
+
+        out["identity_map_status"]=d["identity_map_status"]
+
+        last=d.get("last_run")
+
+        if last:
+            started=timestamp(last["started_at"])
+
+            ended=(
+                timestamp(last["ended_at"])
+                if last["ended_at"] else None
+            )
+
+            check(started<=generated)
+            check(ended is None or started<=ended<=generated)
+
+            check(last["status"] in (
+                "PENDING",
+                "RUNNING",
+                "BOUNDARY_RECHECK_PASS",
+                "EMPTY_HEAD_RECHECK_PASS",
+                "BUDGET_REVIEW_REQUIRED",
+                "BUDGET_CHECKPOINT",
+                "BLOCKED_SOURCE_REVIEW",
+                "BLOCKED_INTERRUPTED"
+            ))
+
+            out["last_run"]={
+                "id":count(last["id"]),
+                "status":last["status"],
+                "started_at":started.isoformat(),
+                "ended_at":ended.isoformat() if ended else None
+            }
+
+        return out
+
+    except (
+        OSError,ValueError,TypeError,KeyError,
+        AttributeError,OverflowError,RecursionError
+    ):
+        return safe
+
 def register_capital_tools(mcp,browser_request,audited,analyze_portfolio):
     # Use the same registration and audit mechanism as the existing service.
     # The functions never mutate source files, initiate a scan, or execute orders.
@@ -347,13 +580,14 @@ def register_capital_tools(mcp,browser_request,audited,analyze_portfolio):
         """Return capital research publication, coverage, lifecycle, and NO_TRADE status. Not live market quotes or process telemetry."""
         d,b=load()
         progress=read_tsetmc_progress()
-        if d is None:return {**b,"tsetmc_progress":progress}
+        codal=read_codal_progress()
+        if d is None:return {**b,"tsetmc_progress":progress,"codal_progress":codal}
         return {**meta(d),"universe":d["universe"],"paths":dict(Counter(r["path"] for r in d["rows"])),
                 "identities":dict(Counter(r["identity"] for r in d["rows"])),
                 "liquidity":dict(Counter(r.get("liquidity_status") for r in d["rows"])),
                 "lifecycle":{k:d.get("lifecycle",{}).get(k) for k in ("status","change_count")},
                 "top":dashboard_top(d),"top_method":"POSITIVE_OBSERVED_5_BAR_RETURN_DESC_CURRENT_NO_OBSERVED_GAPS",
-                "scheduler_live_progress":"NOT_EXPORTED","official_market_regime":"UNKNOWN","final_decision":read_final_decision(),"tsetmc_progress":progress}
+                "scheduler_live_progress":"COLLECTION_SNAPSHOTS_EXPORTED","official_market_regime":"UNKNOWN","final_decision":read_final_decision(),"tsetmc_progress":progress,"codal_progress":codal}
 
     @mcp.tool(annotations=annotations)
     @audited
@@ -428,10 +662,11 @@ def register_capital_tools(mcp,browser_request,audited,analyze_portfolio):
         """Return descriptive common time-block counts, resolved/unresolved historical rows, and validation status; no independent holdout or approved strategy."""
         d,b=load()
         progress=read_tsetmc_progress()
-        if d is None:return {**b,"tsetmc_progress":progress}
+        codal=read_codal_progress()
+        if d is None:return {**b,"tsetmc_progress":progress,"codal_progress":codal}
         return {**meta(d),"horizons":validation_view(d),"independent_holdout_verified":False,
                 "calibration_verified":False,"execution_verified":False,"fitted_forecast_available":False,
-                "cross_symbol_dependence":"SHARED_MARKET_TIME_BLOCKS_NOT_INDEPENDENT","final_decision":read_final_decision(),"tsetmc_progress":progress}
+                "cross_symbol_dependence":"SHARED_MARKET_TIME_BLOCKS_NOT_INDEPENDENT","final_decision":read_final_decision(),"tsetmc_progress":progress,"codal_progress":codal}
 
     @mcp.tool(annotations=annotations)
     @audited

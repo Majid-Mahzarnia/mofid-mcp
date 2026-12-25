@@ -11,7 +11,7 @@ import tsetmc_collector as w
 HOLD="bootstrap-hold.json"
 ENABLED="bootstrap-enabled.json"
 PENDING=("IDENTITY_READY","PENDING_IDENTITY")
-KNOWN=set(PENDING)|{"DAILY_CANDIDATES_ONLY","MISSING_MAPPING","QUARANTINED_GEOMETRY"}
+KNOWN=set(PENDING)|{"DAILY_CANDIDATES_ONLY","MISSING_MAPPING","QUARANTINED_GEOMETRY","BLOCKED_SOURCE_REVIEW"}
 def fsync_dir(root):
     fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
     try:os.fsync(fd)
@@ -33,17 +33,26 @@ def finish_hold(root,why):
         "recorded_at":w.stamp(),"reason":why,"automatic_retry":False}))
     os.replace(tmp,root/HOLD);fsync_dir(root)
 def counts(db):
+    isolated=w.isolated_http_failures(db)
     q=dict(db.execute("SELECT status,COUNT(*) FROM queue GROUP BY status"))
     w.require(set(q)<=KNOWN and sum(q.values())==609,"QUEUE_STATUS_REVIEW")
-    return {"pending":sum(q.get(k,0) for k in PENDING),"completed":q.get("DAILY_CANDIDATES_ONLY",0),
-        "quarantined":q.get("QUARANTINED_GEOMETRY",0),"requests":db.execute("SELECT COUNT(*) FROM requests").fetchone()[0]}
+    excluded=w.catalog_excluded(db)
+    pending=sum(
+        x[0] not in excluded for x in db.execute(
+            "SELECT isin FROM queue WHERE status IN ('IDENTITY_READY','PENDING_IDENTITY')"
+        )
+    )
+    return {"pending":pending,"completed":q.get("DAILY_CANDIDATES_ONLY",0),
+        "quarantined":q.get("QUARANTINED_GEOMETRY",0),"isolated_http":len(isolated),"requests":db.execute("SELECT COUNT(*) FROM requests").fetchone()[0]}
 def progress(before,after):
     done=after["completed"]-before["completed"]
     quarantined=after.get("quarantined",0)-before.get("quarantined",0)
     used=after["requests"]-before["requests"]
-    resolved=done+quarantined
-    return (done>=0 and quarantined>=0 and 0<resolved<=2
-            and 3*done+quarantined<=used<=w.MAX_REQUESTS
+    isolated=after.get("isolated_http",0)-before.get("isolated_http",0)
+    resolved=done+quarantined+isolated
+    return (done>=0 and quarantined>=0 and isolated>=0
+            and 0<resolved<=2
+            and 3*done+quarantined+isolated<=used<=w.MAX_REQUESTS
             and before["pending"]-after["pending"]==resolved)
 def execute(root):
     enabled(root)

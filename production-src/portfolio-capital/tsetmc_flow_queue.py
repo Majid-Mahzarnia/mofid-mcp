@@ -96,13 +96,99 @@ def seed(root):
     state=ledger(root)
     require(state["completed"]==3 and state["review"]==0 and state["network_requests"]==0,"FLOW_SEED_LEDGER")
     print("FLOW_SEEDS: 3; EXACT_MATCHED_DAYS: 334; PUBLIC_REQUESTS: 0",flush=True)
+# Failed, root-reviewed attempts remain outside the completed evidence ledger.
+# Reserve the full request budget when the actual request count is unknown.
+ABANDONED_DIR="flow-abandoned-v1"
+
+RECOVERABLE_FLOW_HTTP={
+    "HTTP_STOP_500",
+    "HTTP_STOP_502",
+    "HTTP_STOP_503",
+    "HTTP_STOP_504"
+}
+
+def abandoned_symbol(folder):
+    name=folder.name
+    match=re.fullmatch(
+        r"([A-Z0-9]{12})(?:--([0-9]{19}))?",
+        name
+    )
+    require(match is not None,
+            "FLOW_ABANDONED_FOLDER_NAME")
+    i=match.group(1)
+    require(w.c.isin(i)==i,
+            "FLOW_ABANDONED_SYMBOL")
+    return i
+
+
+HISTORY_PRESERVATION_SCHEMA="capital.tsetmc-flow-abandoned-history.1"
+def abandoned_history_info(path):
+    # Raw bytes from a failed attempt are evidence, not a valid flow receipt.
+    import hashlib
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as file:
+        st=os.fstat(file.fileno())
+        require(stat.S_ISREG(st.st_mode) and st.st_uid==0 and st.st_nlink==1 and not st.st_mode&0o077
+                and 0<st.st_size<=f.MAX_BODY,"FLOW_ABANDONED_HISTORY_FILE")
+        h=hashlib.sha256();n=0
+        while True:
+            chunk=file.read(1024*1024)
+            if not chunk:break
+            n+=len(chunk);require(n<=st.st_size,"FLOW_ABANDONED_HISTORY_SIZE");h.update(chunk)
+        end=os.fstat(file.fileno())
+        require(n==st.st_size and (end.st_size,end.st_mtime_ns,end.st_ctime_ns)==(st.st_size,st.st_mtime_ns,st.st_ctime_ns),"FLOW_ABANDONED_HISTORY_CHANGED")
+        return {"sha256":h.hexdigest(),"bytes":n}
+
+def abandoned(root,price):
+    archive=root/ABANDONED_DIR
+    if not os.path.lexists(archive):return (0,0)
+    w.r.private_dir(archive)
+    reserved=0;total=0
+    for folder in sorted(archive.iterdir()):
+        i=abandoned_symbol(folder)
+        require(i in price and w.c.isin(i)==i and i not in SEEDS,"FLOW_ABANDONED_SYMBOL")
+        w.r.private_dir(folder)
+        names={x.name for x in folder.iterdir()}
+        base={"attempt.json","bootstrap-hold.json"}
+        require(names in (base,base|{"flow-history.json","history-preservation.json"}),"FLOW_ABANDONED_FILES")
+        if "flow-history.json" in names:
+            manifest,_,mn=w.r.read(folder/"history-preservation.json")
+            require(0<mn<=4096 and set(manifest)=={"schema_version","name","status","sha256","bytes"}
+                    and manifest["schema_version"]==HISTORY_PRESERVATION_SCHEMA and manifest["name"]=="flow-history.json"
+                    and manifest["status"]=="FAILED_ATTEMPT_RAW_ONLY" and type(manifest["bytes"]) is int,"FLOW_ABANDONED_HISTORY_MANIFEST")
+            actual=abandoned_history_info(folder/"flow-history.json")
+            require(actual=={"sha256":manifest["sha256"],"bytes":manifest["bytes"]},"FLOW_ABANDONED_HISTORY_DIGEST")
+            total+=mn+actual["bytes"]
+        attempt,_,n=w.r.read(folder/"attempt.json")
+        hold,_,m=w.r.read(folder/"bootstrap-hold.json")
+        require(set(attempt)=={"isin","started_at","request_budget","automatic_retry"}
+                and attempt["isin"]==i and type(attempt["request_budget"]) is int
+                and attempt["request_budget"]==2 and attempt["automatic_retry"] is False
+                and 0<n<=4096,"FLOW_ABANDONED_ATTEMPT")
+        require(set(hold)=={"schema_version","recorded_at","reason","automatic_retry"}
+                and hold["schema_version"]=="capital.tsetmc-bootstrap-hold.1"
+                and hold["reason"] in RECOVERABLE_FLOW_HTTP and hold["automatic_retry"] is False
+                and 0<m<=4096,"FLOW_ABANDONED_HOLD")
+        require(w.ts(attempt["started_at"])<=w.ts(hold["recorded_at"])<=w.now(),"FLOW_ABANDONED_TIME")
+        reserved+=2;total+=n+m
+    require(reserved<=MAX_NETWORK_REQUESTS and total<=MAX_ARCHIVE,"FLOW_ABANDONED_BUDGET")
+    return reserved,total
+
 def ledger(root):
     path=root/FLOW_DIR;w.r.private_dir(path)
     with closing(a.ro(root/"queue.db")) as db:
         price={x[0]:(x[1],x[2],x[3]) for x in db.execute("""SELECT q.isin,q.ins_code,q.symbol,r.sha256 FROM queue q JOIN requests r
           ON q.isin=r.isin AND r.purpose='daily' AND r.status='CAPTURED' WHERE q.status='DAILY_CANDIDATES_ONLY'""")}
+        excluded=w.catalog_excluded(db)
         db.rollback()
-    done=set();total=0;network=0;reviews=0;matched=0
+    reserved,total=abandoned(root,price)
+
+    archive=root/ABANDONED_DIR
+    abandoned_ids={
+        abandoned_symbol(x)
+        for x in archive.iterdir()
+    } if archive.exists() else set()
+    done=set();network=0;reviews=0;matched=0
     for folder in sorted(path.iterdir()):
         i=folder.name
         require(i in price and w.c.isin(i)==i,"FLOW_LEDGER_UNKNOWN_SYMBOL")
@@ -136,19 +222,156 @@ def ledger(root):
         matched+=counts.get("EXACT_AGGREGATE_MATCH",0)
         reviews+=receipt["status"]=="FLOW_AGGREGATE_REVIEW"
         done.add(i)
-    require(set(SEEDS)<=done and total<=MAX_ARCHIVE and network<=MAX_NETWORK_REQUESTS,"FLOW_LEDGER_BUDGET")
+    require(set(SEEDS)<=done and total<=MAX_ARCHIVE and network+reserved<=MAX_NETWORK_REQUESTS,"FLOW_LEDGER_BUDGET")
     return {"completed":len(done)-reviews,"review":reviews,"matched_days":matched,"network_requests":network,
-        "archive_bytes":total,"pending":sorted(set(price)-done)}
+        "reserved_failed_requests":reserved,"archive_bytes":total,"isolated":len(abandoned_ids),
+        "failed_attempts":reserved//2,
+        "pending":sorted(
+            set(price)-done-excluded-abandoned_ids
+        ),
+        "deferred":len(
+            (set(price)-done-abandoned_ids)&excluded
+        )}
+# ATLAS TSETMC RECOVERY V5.1
+
+def isolate_flow(root,i,why,original_hold=None):
+    import tsetmc_bootstrap as b
+
+    require(why in RECOVERABLE_FLOW_HTTP,
+            "FLOW_ISOLATION_REASON")
+
+    require(w.c.isin(i)==i and i not in SEEDS,
+            "FLOW_ISOLATION_ID")
+
+    price_source(root,i)
+
+    folder=root/FLOW_DIR/i
+    w.r.private_dir(folder)
+
+    names={x.name for x in folder.iterdir()}
+
+    require(
+        names in (
+            {"attempt.json"},
+            {"attempt.json","flow-history.json"}
+        ),
+        "FLOW_ISOLATION_FILES"
+    )
+
+    attempt,_,_=w.r.read(folder/"attempt.json")
+
+    require(
+        set(attempt)=={
+            "isin","started_at",
+            "request_budget","automatic_retry"
+        }
+        and attempt["isin"]==i
+        and attempt["request_budget"]==2
+        and attempt["automatic_retry"] is False,
+        "FLOW_ISOLATION_ATTEMPT"
+    )
+
+    if original_hold is None:
+        hold={
+            "schema_version":
+                "capital.tsetmc-bootstrap-hold.1",
+            "recorded_at":w.stamp(),
+            "reason":why,
+            "automatic_retry":False
+        }
+    else:
+        hold=original_hold
+
+    require(
+        set(hold)=={
+            "schema_version","recorded_at",
+            "reason","automatic_retry"
+        }
+        and hold["schema_version"]
+            =="capital.tsetmc-bootstrap-hold.1"
+        and hold["reason"]==why
+        and hold["automatic_retry"] is False
+        and w.ts(attempt["started_at"])
+            <=w.ts(hold["recorded_at"])
+            <=w.now(),
+        "FLOW_ISOLATION_HOLD"
+    )
+
+    archive=root/ABANDONED_DIR
+
+    if not os.path.lexists(archive):
+        archive.mkdir(mode=0o700)
+        b.fsync_dir(root)
+
+    w.r.private_dir(archive)
+
+    target=archive/(
+        i+"--"+str(time.time_ns())
+    )
+
+    require(
+        abandoned_symbol(target)==i
+        and not os.path.lexists(target),
+        "FLOW_ISOLATION_COLLISION"
+    )
+
+    if "flow-history.json" in names:
+        info=abandoned_history_info(
+            folder/"flow-history.json"
+        )
+
+        w.save_new(
+            folder/"history-preservation.json",
+            encoded({
+                "schema_version":
+                    HISTORY_PRESERVATION_SCHEMA,
+                "name":"flow-history.json",
+                "status":"FAILED_ATTEMPT_RAW_ONLY",
+                **info
+            })
+        )
+
+    w.save_new(
+        folder/"bootstrap-hold.json",
+        encoded(hold)
+    )
+
+    os.rename(folder,target)
+
+    b.fsync_dir(archive)
+    b.fsync_dir(folder.parent)
+
+    print(
+        "FLOW_SYMBOL_ISOLATED:",
+        json.dumps({
+            "isin":i,
+            "archive":target.name,
+            "reason":why,
+            "reserved_requests":2,
+            "automatic_retry":False,
+            "ranking_eligible":False
+        }),
+        flush=True
+    )
+
 def collect(root,state):
-    require(state["pending"] and state["network_requests"]+2<=MAX_NETWORK_REQUESTS
+    require(state["pending"] and state["network_requests"]+state["reserved_failed_requests"]+2<=MAX_NETWORK_REQUESTS
             and state["archive_bytes"]+3*f.MAX_BODY<=MAX_ARCHIVE and shutil.disk_usage(root).free>=MIN_FREE+3*f.MAX_BODY,"FLOW_STORAGE_OR_BUDGET")
     i=state["pending"][0];price=price_source(root,i)
     folder=new_folder(root,i)
     f.write_new(folder/"attempt.json",encoded({"isin":i,"started_at":w.stamp(),"request_budget":2,"automatic_retry":False}))
     # The combined bootstrap holds the shared lock and durable hold.
     client=f.Client(folder,price[0]["ins_code"])
-    history=client.get("flow-history")
-    day=client.get("flow-day",max(price[2]))
+    try:
+        history=client.get("flow-history")
+        day=client.get("flow-day",max(price[2]))
+    except Exception as exc:
+        why=w.reason(exc)
+        if why not in RECOVERABLE_FLOW_HTTP:
+            raise
+
+        isolate_flow(root,i,why)
+        return 2
     receipt=evaluate(price,[history,day],client.requests,False)
     finish(folder,receipt)
     return 2

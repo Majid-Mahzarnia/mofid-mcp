@@ -1,0 +1,15 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS monthly financial archive
+[Service]
+Type=oneshot
+User=portfolio-mcp
+Group=portfolio-ui
+SupplementaryGroups=portfolio-mcp
+UMask=0027
+ExecStart=/opt/portfolio-mcp/venv/bin/python /opt/portfolio-mcp/monthly_archive.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/atlas-monthly-reports

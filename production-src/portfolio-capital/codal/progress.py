@@ -76,10 +76,25 @@ def snapshot(path,map_path,now):
         ages=[(now-x).total_seconds() for x in exports.values()]
         require(all(a>=0 for a in ages),"MAP_FUTURE")
         map_status="FRESH" if max(ages)<=7*86400 else "STALE"
-        status=("BLOCKED_REVIEW" if blocked else "MAP_STALE" if map_status=="STALE" else
+        isolated=0
+        gate_verified=False
+        if blocked:
+            try:
+                import worker
+                isolated=len(worker.scheduled_network_gate(db))
+                gate_verified=True
+            except Exception:
+                pass
+        unresolved_blocked=blocked-isolated
+        status=("BLOCKED_REVIEW" if unresolved_blocked else "MAP_STALE" if map_status=="STALE" else
                 "RUNNING" if running else "PENDING" if pending else
                 "BUDGET_REVIEW" if review else "FIRST_PASS_IDLE")
-        return {**envelope(now,status),"queue_total":total,"boundary_checked":completed,
+        if status=="PENDING" and isolated and gate_verified:
+            status="PENDING_WITH_ISOLATED_ERRORS"
+        return {**envelope(now,status),"queue_total":total,
+                "expires_at":(now+dt.timedelta(seconds=180)).isoformat(),
+                "isolated":isolated,
+                "unresolved_blocked":unresolved_blocked,"boundary_checked":completed,
                 "pending":pending,"running":running,"blocked":blocked,"budget_review":review,
                 "queue_status_counts":queue,"progress_percent":round(100*completed/total,4),
                 "runs":runs,"requests_total":sum(req.values()),"requests_committed":req.get("COMMITTED",0),

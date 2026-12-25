@@ -108,6 +108,23 @@ def sources():
     }
 
 def run_stage(name, script, timeout):
+    from run_telemetry import Run
+    spool=CONTROL / "performance"
+    spool.mkdir(mode=0o700,exist_ok=True)
+    engines={"portfolio_final.py":"Portfolio Export", "export_history.py":"History Export", "build_report.py":"Report Build"}
+    run=Run(spool,engine=engines[script])
+    # The report subprocess can outlive its parent; parent death is not proof.
+    if script=="build_report.py":run.owner=None
+    if script=="build_report.py":run.sample(0,1)
+    try:
+        _run_stage(name,script,timeout,run.id)
+    except BaseException:
+        # Child may already have published progress; do not overwrite it.
+        if script=="build_report.py":run.sample(0,1,"FAILED")
+        raise
+    if script=="build_report.py":run.sample(1,1,"COMPLETED")
+
+def _run_stage(name, script, timeout, run_id):
 
     update_state(stage=name)
 
@@ -118,6 +135,8 @@ def run_stage(name, script, timeout):
 
     started = time.monotonic()
 
+    env = dict(os.environ)
+    env["ATLAS_RUN_ID"] = run_id
     result = subprocess.run(
         [
             sys.executable,
@@ -128,7 +147,7 @@ def run_stage(name, script, timeout):
         stderr=subprocess.STDOUT,
         text=True,
         timeout=timeout,
-        cwd=str(HOME)
+        cwd=str(HOME), env=env
     )
 
     duration = round(
@@ -323,6 +342,15 @@ def restore_previous():
 
         log("PREVIOUS_REPORT_RESTORED")
 
+def options_refresh_status(open_tabs=None):
+    # No authorized options page is available in this worker yet.
+    # Invalidate previous UI evidence, never infer an empty account.
+    try:
+        from options_browser_bridge import capture_authorized_tabs
+        capture_authorized_tabs(open_tabs, CONTROL, owner=os.geteuid())
+    except Exception as exc:
+        log("OPTIONS_STATUS_FAILED", error_type=type(exc).__name__)
+
 CONTROL.mkdir(
     mode=0o700,
     exist_ok=True
@@ -341,11 +369,15 @@ with LOCK.open("a") as lock:
 
         sys.exit(0)
 
+    from run_retention import recover
+    recover(CONTROL / "performance")
     state = read_json(STATE)
 
     guard = guard_status()
 
     if guard.get("blocked"):
+
+        options_refresh_status()
 
         reason = guard["reason"]
 
@@ -392,6 +424,8 @@ with LOCK.open("a") as lock:
     if not requested and not due:
 
         sys.exit(0)
+
+    options_refresh_status()
 
     request_id = str(uuid.uuid4())
 

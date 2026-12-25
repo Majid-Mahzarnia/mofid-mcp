@@ -1,0 +1,17 @@
+#!/usr/bin/python3
+import argparse,json,os,tempfile
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from decimal import Decimal
+from pathlib import Path
+p=argparse.ArgumentParser();p.add_argument('action',choices=['pause','resume','budget']);p.add_argument('amount',nargs='?');a=p.parse_args();day=datetime.now(ZoneInfo('Asia/Tehran')).date().isoformat();root=Path('/etc/atlas-execution');target=root/'session.json'
+if os.geteuid()!=0: raise SystemExit('root required')
+try: d=json.loads(target.read_text())
+except FileNotFoundError: d={}
+if a.action=='pause': d['paused_date']=day
+elif a.action=='resume': d.pop('paused_date',None)
+else:
+ v=Decimal(a.amount);assert v.is_finite() and v>=0 and v==v.to_integral_value();d.update(date=day,budget_toman=str(v))
+fd,tmp=tempfile.mkstemp(dir=root)
+with os.fdopen(fd,'w') as f: json.dump(d,f);f.flush();os.fsync(f.fileno())
+os.chmod(tmp,0o644);os.replace(tmp,target);print(json.dumps(d))

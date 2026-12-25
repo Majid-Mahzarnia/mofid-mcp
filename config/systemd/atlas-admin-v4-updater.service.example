@@ -1,0 +1,29 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS owner-signed independent update processor
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I -B /opt/atlas-admin-v4-updater/launch.py
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+ReadWritePaths=/var/lib/atlas-admin-v4 /var/lib/atlas-admin-v4-updater /opt/atlas-admin-v4 /opt/portfolio-mcp
+InaccessiblePaths=-/etc/portfolio-control-center -/etc/credstore.encrypted -/run/portfolio-control-broker
+TimeoutStartSec=240
+MemoryMax=192M
+TasksMax=32

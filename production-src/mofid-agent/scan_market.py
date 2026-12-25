@@ -27,26 +27,6 @@ RUN_ID = datetime.now(timezone.utc).strftime(
 
 OUTPUT = MARKET / "batch-test" / RUN_ID
 
-manifest = json.loads(
-    (MARKET / "latest-discovery.json").read_text()
-)
-
-raw = MARKET / "raw" / manifest["run_id"]
-
-source = next(
-    item for item in reversed(manifest["sources"])
-    if item["source"] == "market_map"
-)
-
-market_response = json.loads(
-    (raw / source["file"]).read_text()
-)
-
-if market_response.get("isSuccess") is not True:
-    raise RuntimeError("MARKET MAP NOT VALID")
-
-market_rows = market_response["data"]
-
 def output(label, data):
 
     print(
@@ -90,77 +70,6 @@ def normalize_number(value):
         return value
 
     return None
-
-print("========== MARKET UNIVERSE ==========")
-
-print("TOTAL MARKET ROWS:", len(market_rows))
-
-unique = {}
-
-for row in market_rows:
-
-    isin = row.get("symbolIsin", "")
-
-    if re.fullmatch(r"[A-Z0-9]{12}", isin):
-        unique[isin] = row
-
-print("UNIQUE INSTRUMENTS:", len(unique))
-
-groups = defaultdict(list)
-
-for row in unique.values():
-
-    groups[row.get("marketUnit")].append(row)
-
-print("========== MARKET CLASSIFICATION ==========")
-
-for unit, rows in sorted(
-    groups.items(),
-    key=lambda item: str(item[0])
-):
-
-    active_value = sum(
-        1 for row in rows
-        if (row.get("value") or 0) > 0
-    )
-
-    output("MARKET UNIT:", {
-        "code": unit,
-        "count": len(rows),
-        "positive_trade_value": active_value,
-        "examples": [
-            {
-                "symbol": row["symbolName"],
-                "company": row["companyName"],
-                "isin": row["symbolIsin"],
-                "sector": row["sector"]
-            }
-            for row in rows[:4]
-        ]
-    })
-
-eligible = [
-    row for row in unique.values()
-    if (row.get("value") or 0) > 0
-    and (row.get("price") or 0) > 0
-]
-
-eligible.sort(
-    key=lambda row: row["value"],
-    reverse=True
-)
-
-print("POSITIVE PRICE AND VALUE:", len(eligible))
-
-sample = [
-    row["symbolIsin"]
-    for row in eligible[:20]
-]
-
-print("BATCH TEST SIZE:", len(sample))
-
-if len(sample) < 5:
-    raise RuntimeError("INSUFFICIENT MARKET DATA")
 
 observed_headers = {}
 
@@ -789,7 +698,7 @@ def select_candidates(rows, context=None):
 
         except Exception as exc:
 
-            if "STOP_HTTP_" in str(exc):
+            if "STOP_HTTP_" in str(exc) or str(exc) == "AUTH_REQUIRED":
                 raise
 
             print(
@@ -981,6 +890,57 @@ def capture_request(request):
     return _capture_request_original(request)
 
 
+# Use the actual broad market response already received by the authenticated page.
+from urllib.parse import parse_qsl
+import sys
+
+_market_capture = {"data": None, "observed_at": None, "blocked": None}
+
+def capture_market_response(response):
+    try:
+        url = urlsplit(response.url)
+        if (url.scheme != "https" or url.hostname != "mofidonline.com"
+            or url.port not in (None, 443)
+            or url.path != "/apigateway/api/v1/Rlc/MarketMap"
+            or response.request.method != "GET"):
+            return
+        pairs = parse_qsl(url.query, keep_blank_values=True)
+        query = dict(pairs)
+        if len(pairs) != 2 or set(query) != {"Sector", "Type"} or query["Sector"] != "-1" or query["Type"] != "Asset":
+            return
+        if response.status in (401, 403, 429):
+            _market_capture["blocked"] = "STOP_HTTP_" + str(response.status)
+            return
+        if response.status != 200:
+            return
+        data = response.json()
+        if isinstance(data, dict) and data.get("isSuccess") is True and isinstance(data.get("data"), list):
+            _market_capture["data"] = data
+            _market_capture["observed_at"] = datetime.now(timezone.utc).isoformat()
+    except Exception:
+        # Never log raw response or authentication material.
+        return
+
+def acquire_market_map(context):
+    if _market_capture["blocked"]:
+        raise RuntimeError(_market_capture["blocked"])
+    data = _market_capture["data"]
+    if data and data["data"]:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(_market_capture["observed_at"])).total_seconds()
+        if 0 <= age <= 60:
+            print("ATLAS_MAP_SOURCE: BROWSER_RESPONSE", file=sys.stderr, flush=True)
+            return data, _market_capture["observed_at"]
+    data = request_data(context, "GET", "Rlc/MarketMap", params={"Sector": "-1", "Type": "Asset"})
+    observed = datetime.now(timezone.utc).isoformat()
+    if _market_capture["blocked"]:
+        raise RuntimeError(_market_capture["blocked"])
+    if not isinstance(data, dict) or data.get("isSuccess") is not True or not isinstance(data.get("data"), list):
+        raise RuntimeError("MARKET_MAP_FAILED")
+    if not data["data"]:
+        raise RuntimeError("MARKET_SOURCE_EMPTY")
+    print("ATLAS_MAP_SOURCE: DIRECT_RESPONSE", file=sys.stderr, flush=True)
+    return data, observed
+
 lock_path = HOME / "refresh/worker.lock"
 
 with lock_path.open("a") as lock:
@@ -1145,6 +1105,8 @@ with lock_path.open("a") as lock:
                 capture_request
             )
 
+            context.on("response", capture_market_response)
+
             for target in [
                 "/",
                 "/market",
@@ -1161,22 +1123,14 @@ with lock_path.open("a") as lock:
 
                 check_origin(page)
 
-            fresh = request_data(
-                context,
-                "GET",
-                "Rlc/MarketMap",
-                params={
-                    "Sector": "-1",
-                    "Type": "Asset"
-                }
-            )
-
-            if fresh.get("isSuccess") is not True:
-                raise RuntimeError("MARKET_MAP_FAILED")
-
+            fresh, market_observed_at = acquire_market_map(context)
             unique = {}
+            invalid_rows = 0
 
             for row in fresh["data"]:
+                if not isinstance(row, dict) or not isinstance(row.get("symbolIsin"), str):
+                    invalid_rows += 1
+                    continue
 
                 isin = row.get("symbolIsin", "")
 
@@ -1187,8 +1141,14 @@ with lock_path.open("a") as lock:
                     unique[isin] = row
 
             rows = list(unique.values())
+            import sys
+            print("ATLAS_MAP_INPUT:", "raw", len(fresh["data"]), "unique", len(rows),
+                  "invalid_type", invalid_rows, file=sys.stderr, flush=True)
 
+            if not rows:
+                raise RuntimeError("MARKET_MAP_FAILED")
             save("market-map.json", fresh)
+            save("market-map-observation.json", {"observed_at": market_observed_at, "rows": len(rows), "source": "MOFID"})
 
             candidates = select_candidates(rows, context=context)
 
@@ -1710,6 +1670,8 @@ with lock_path.open("a") as lock:
             ]
 
     if not analyzed:
+        if not candidates:
+            raise RuntimeError("NO_ELIGIBLE_BATCH")
         raise RuntimeError("NO_ANALYZED_SYMBOLS")
 
     result = {
@@ -1721,6 +1683,7 @@ with lock_path.open("a") as lock:
         ).isoformat(),
         "run_id": RUN_ID,
         "risk_profile": "MODERATE",
+        "market_observed_at": market_observed_at,
         "market_rows": len(rows),
         "deep_candidates": len(candidates),
         "analyzed": len(analyzed),

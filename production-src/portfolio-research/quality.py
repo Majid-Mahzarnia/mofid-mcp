@@ -1,5 +1,7 @@
 import os
 import json
+import hashlib
+import stat
 import math
 import time
 import sqlite3
@@ -66,6 +68,27 @@ def summarize(values):
             else "EXPLORATORY"
         )
     }
+
+def paired_backtest_generation(run_id,report):
+    root=Path('/home/mofid-agent/market')
+    def fixed_read(path,limit):
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,'rb') as f:
+            st=os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.geteuid() or st.st_mode&0o022 or not 0<st.st_size<=limit:raise ValueError('BACKTEST_FILE')
+            raw=f.read(limit+1)
+        if len(raw)>limit:raise ValueError('BACKTEST_FILE_SIZE')
+        return raw
+    try:
+        d=json.loads(fixed_read(root/'continuous-backtest-generation.json',65536))
+        if d['schema_version']!='atlas.backtest-generation.1' or d['status']!='EXPLORATORY_RESEARCH_ONLY' or d['decision']!='NO_TRADE' or d['ranking_eligible'] is not False or d['independent_holdout_verified'] is not False:raise ValueError('BACKTEST_CONTRACT')
+        if d['source_market_run']!=report.get('source_market_run') or d['reports']['market_backtest_v2']['run_id']!=run_id:raise ValueError('BACKTEST_TRANSITION')
+        for model,name in (('market_backtest','backtest-report.json'),('market_backtest_v2','backtest-v2-report.json')):
+            r=d['reports'][model]
+            raw=fixed_read(root/name,64*1024*1024)
+            if r['file']!=name or hashlib.sha256(raw).hexdigest()!=r['sha256']:raise ValueError('BACKTEST_DIGEST')
+        return {'status':'PAIRED_GENERATION_VERIFIED','generated_at':d['generated_at'],'source_market_run':d['source_market_run'],'eligible_symbols':d['eligible_symbols'],'source_candles':d['source_candles'],'decision':'NO_TRADE','ranking_eligible':False,'independent_holdout_verified':False}
+    except (OSError,ValueError,TypeError,KeyError):return {'status':'UNAVAILABLE_OR_TRANSITION','decision':'NO_TRADE','ranking_eligible':False}
 
 def backtest(db):
 
@@ -138,6 +161,7 @@ def backtest(db):
 
     return {
         "status": "AUDITED_EXPLORATORY",
+        "paired_generation": paired_backtest_generation(run_id,report),
         "run_id": run_id,
         "generated_at": generated,
         "model": report.get("model"),

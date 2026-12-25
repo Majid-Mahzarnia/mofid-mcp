@@ -1,0 +1,33 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS v4 restricted administration sidecar
+After=atlas-admin.service
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I -B /opt/atlas-admin-v4/launch.py
+RuntimeDirectory=atlas-admin-v4
+RuntimeDirectoryMode=0755
+UMask=0077
+Restart=on-failure
+RestartSec=3
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+ReadWritePaths=/run/atlas-admin-v4 /var/lib/atlas-admin-v4
+InaccessiblePaths=-/etc/portfolio-control-center -/etc/credstore.encrypted -/run/portfolio-control-broker -/var/lib/atlas-admin-v4-updater -/opt/atlas-admin-v4-updater -/root
+MemoryMax=192M
+TasksMax=32
+[Install]
+WantedBy=multi-user.target

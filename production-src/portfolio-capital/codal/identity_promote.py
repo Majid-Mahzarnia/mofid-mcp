@@ -90,7 +90,8 @@ def promote(old,candidate,source,backup,expected_old,expected_new,uid,gid,now,re
             require(not a.execute("SELECT 1 FROM runs WHERE status='RUNNING' LIMIT 1").fetchone()
                 and not a.execute("SELECT 1 FROM requests WHERE status='IN_FLIGHT' LIMIT 1").fetchone()
                 and not a.execute("SELECT 1 FROM queue WHERE status='RUNNING' LIMIT 1").fetchone(),"RUN_IN_PROGRESS")
-            require(not a.execute("SELECT 1 FROM queue WHERE status LIKE 'BLOCKED%' LIMIT 1").fetchone(),"BLOCKED_QUEUE_REVIEW_REQUIRED")
+            # Verified isolated failures remain in the byte-for-byte preserved queue.
+            w.isolated_network_failures(a)
             with b:
                 require(b.execute("UPDATE meta SET value=? WHERE key='map_sha256' AND value=?",(expected_new,expected_old)).rowcount==1,"MAP_HASH_MIGRATION")
             migration.integrity(b)

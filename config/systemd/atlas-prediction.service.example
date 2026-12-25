@@ -1,0 +1,21 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS simulation producer (disabled proposal)
+ConditionPathExists=/etc/atlas-prediction/confirmed-irr
+ConditionPathExists=/etc/atlas-prediction/confirmed-evidence
+ConditionPathExists=/var/lib/atlas-prediction-evidence/bars.sqlite3
+[Service]
+Type=oneshot
+User=mofid-agent
+UMask=0077
+StateDirectory=atlas-prediction-private
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -EsB /opt/atlas-desk/prediction_producer.py /home/mofid-agent/database/market.db /var/lib/atlas-prediction-private --confirmed-irr --evidence /var/lib/atlas-prediction-evidence/bars.sqlite3
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+TimeoutStartSec=90

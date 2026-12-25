@@ -172,11 +172,25 @@ def eligible_row(row):
 
 def select_batch(rows, run_id):
 
+    import sys
+    rejected = Counter()
     unique = {}
 
     for row in rows:
 
         if not eligible_row(row):
+            if not isinstance(row, dict):
+                rejected['invalid_row'] += 1
+            elif not isinstance(row.get('symbolIsin'), str) or not re.fullmatch(r'[A-Z0-9]{12}', row['symbolIsin']):
+                rejected['invalid_isin'] += 1
+            elif not row.get('symbolName'):
+                rejected['missing_name'] += 1
+            elif row.get('marketUnit') not in GROUPS:
+                rejected['unsupported_group'] += 1
+            elif not positive(row.get('price')):
+                rejected['invalid_price'] += 1
+            else:
+                rejected['invalid_value'] += 1
             continue
 
         isin = row["symbolIsin"]
@@ -188,6 +202,11 @@ def select_batch(rows, run_id):
 
             unique[isin] = row
 
+    print('ATLAS_BATCH_INPUT:', 'rows', len(rows), 'eligible', len(unique),
+          'invalid_row', rejected['invalid_row'], 'invalid_isin', rejected['invalid_isin'],
+          'missing_name', rejected['missing_name'], 'unsupported_group', rejected['unsupported_group'],
+          'invalid_price', rejected['invalid_price'], 'invalid_value', rejected['invalid_value'],
+          file=sys.stderr, flush=True)
     holdings, portfolio_status = load_holdings()
 
     name_counts = Counter(
@@ -665,6 +684,14 @@ def select_batch(rows, run_id):
 
             add(row, "ROTATING_REFRESH")
 
+        retry_deferred = sum(
+            isin not in standard_ids and selection_epoch - selected_before.get(isin, {}).get('last_selected_epoch', 0) < MISSING_RETRY_SECONDS
+            for isin in unique
+        )
+        print('ATLAS_BATCH_COVERAGE:', 'history_ready', sum(history.get(i, 0) >= 60 for i in unique),
+              'standard', sum(i in standard_ids for i in unique), 'retry_deferred', retry_deferred,
+              'history_cooldown', sum(i in active_history_cooldowns for i in unique),
+              'selected', len(selected), file=sys.stderr, flush=True)
         now = datetime.now(timezone.utc)
 
         observed_at = now.isoformat()

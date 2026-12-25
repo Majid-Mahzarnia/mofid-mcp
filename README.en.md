@@ -1,5 +1,8 @@
 # Portfolio Monitor ATLAS
 
+> [!WARNING]
+> **This project is undergoing a major overhaul.** Its structure, installer and features are under review and may change without backward compatibility. Some parts are incomplete or untested. The `main` branch is not currently recommended for operational use. [Latest sync details](docs/STAGING_SYNC_2026-12-24.md)
+
 **Self-hosted Iranian market research, Mofid portfolio monitoring and operational control.**
 
 [فارسی](README.md) · [Release v3.0.0-rc.1](https://github.com/Majid-Mahzarnia/mofid-mcp/releases/tag/v3.0.0-rc.1) · [Screenshots](docs/screenshots/README.md) · [Documentation](docs/atlas/PRODUCT.en.md)

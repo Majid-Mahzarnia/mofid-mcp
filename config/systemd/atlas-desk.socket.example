@@ -1,0 +1,12 @@
+# REVIEW TEMPLATE ONLY; exported from staging, not a verified fresh-install unit.
+[Unit]
+Description=ATLAS desk local API
+[Socket]
+ListenStream=/run/atlas-desk.sock
+SocketUser=root
+SocketGroup=portfolio-mcp
+SocketMode=0660
+RemoveOnStop=true
+Backlog=12
+[Install]
+WantedBy=sockets.target
