@@ -32,3 +32,6 @@ backups/
 
 # Local environment values
 /env/
+
+# Local assistant settings
+.claude/settings.local.json
